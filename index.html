@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>3D Anatomi Atlası</title>
+    <style>
+      .btn {
+        width: 100%; padding: 9px 12px; margin-bottom: 8px;
+        border: 1px solid #334155; border-radius: 8px;
+        background: #1e293b; color: #f8fafc; cursor: pointer;
+        font-size: 13px; text-align: left; transition: 0.2s;
+      }
+      .btn:hover { background: #334155; border-color: #38bdf8; }
+      .btn.active { background: #0284c7; border-color: #38bdf8; }
+      .section-title {
+        margin: 14px 0 8px 0; font-size: 12px; text-transform: uppercase;
+        letter-spacing: 0.5px; color: #94a3b8;
+      }
+      .search-item {
+        padding: 10px 14px; cursor: pointer; border-bottom: 1px solid #1e293b;
+        transition: 0.15s;
+      }
+      .search-item:hover { background: #1e293b; }
+      .search-item:last-child { border-bottom: none; }
+    </style>
+  </head>
+  <body style="margin: 0; overflow: hidden; background: #0f172a; font-family: sans-serif;">
+    
+    <!-- Üst Orta: Arama Çubuğu -->
+    <div id="search-container" style="
+      position: absolute; top: 20px; left: 50%; transform: translateX(-50%);
+      width: 320px; z-index: 10;
+    ">
+      <input id="search-input" type="text" placeholder="Yapı ara... (örn: kaval, köprücük, adem elması)" style="
+        width: 100%; box-sizing: border-box; padding: 11px 16px;
+        border-radius: 10px; border: 1px solid #334155;
+        background: rgba(15, 23, 42, 0.9); color: #f8fafc;
+        font-size: 13px; outline: none; backdrop-filter: blur(8px);
+      " />
+      <div id="search-results" style="
+        display: none; margin-top: 6px; border-radius: 10px; overflow: hidden;
+        background: rgba(15, 23, 42, 0.95); border: 1px solid #334155;
+        color: #f8fafc; backdrop-filter: blur(8px);
+      "></div>
+    </div>
+
+    <!-- Sol üst: Kontrol ve Katman Paneli -->
+    <div id="control-panel" style="
+      position: absolute; top: 20px; left: 20px; width: 220px;
+      background: rgba(15, 23, 42, 0.85); color: #f8fafc;
+      padding: 16px; border-radius: 12px; border: 1px solid #334155;
+      backdrop-filter: blur(8px);
+    ">
+      <h3 style="margin: 0 0 10px 0; font-size: 15px; color: #38bdf8;">Katmanlar</h3>
+      <button id="layer-skeleton" class="btn active">🦴 İskelet Sistemi</button>
+      <button id="layer-muscle" class="btn active">💪 Kas Sistemi</button>
+      <button id="layer-cardio" class="btn active">🫀 Dolaşım Sistemi</button>
+      <button id="layer-nervous" class="btn active">🧠 Sinir Sistemi</button>
+
+
+
+      <div class="section-title">Araçlar</div>
+      <button id="btn-anim" class="btn active">💓 Animasyonlar: Açık</button>
+      <div style="margin-top: 10px; font-size: 11px; color: #94a3b8; letter-spacing: 0.5px;">AKTİVİTE MODU</div>
+      <div style="display: flex; gap: 4px; margin-top: 4px;">
+      <button id="mode-rest" class="btn active" style="flex: 1; padding: 6px 2px; font-size: 10px; white-space: nowrap;">🧍 Dinlen</button>
+      <button id="mode-walk" class="btn" style="flex: 1; padding: 6px 2px; font-size: 10px; white-space: nowrap;">🚶 Yürü</button>
+      <button id="mode-run" class="btn" style="flex: 1; padding: 6px 2px; font-size: 10px; white-space: nowrap;">🏃 Koş</button>
+      </div>
+
+      <div id="physio-stats" style="font-size: 11px; color: #38bdf8; text-align: center; margin: 6px 0 10px; padding: 5px; background: rgba(15,23,42,0.6); border-radius: 6px; border: 1px solid rgba(56,189,248,0.2);">
+      ❤️ 69 BPM • 🫁 14/dk
+      
+
+      </div>
+     
+      <button id="btn-xray" class="btn">İskelet X-Ray: Kapalı</button>
+      <button id="btn-muscle-xray" class="btn">Kas X-Ray: Kapalı</button>
+
+      <button id="btn-hide" class="btn">Seçili Parçayı Gizle</button>
+      <button id="btn-show-all" class="btn">Tümünü Göster</button>
+      <button id="btn-reset-cam" class="btn">🎯 Görünümü Sıfırla (R)</button>
+
+    </div>
+
+    <!-- Sağ üst: Bilgi Kartı -->
+    <div id="info-panel" style="
+      position: absolute; top: 20px; right: 20px; width: 290px;
+      background: rgba(15, 23, 42, 0.85); color: #f8fafc;
+      padding: 20px; border-radius: 12px; border: 1px solid #334155;
+      backdrop-filter: blur(8px);
+    ">
+      <h2 id="part-title" style="margin: 0 0 4px 0; font-size: 18px; color: #38bdf8;">Bir Parçaya Tıkla</h2>
+      <p id="part-latin" style="margin: 0 0 8px 0; font-size: 13px; color: #94a3b8; font-style: italic;">Etkileşimli 3D Atlas</p>
+      <div id="part-colloquial" style="
+        display: none; margin-bottom: 12px; padding: 5px 10px;
+        background: rgba(56, 189, 248, 0.12); border-left: 3px solid #38bdf8;
+        border-radius: 4px; font-size: 12px; color: #e0f2fe;
+      "></div>
+      <p id="part-desc" style="margin: 0; font-size: 14px; line-height: 1.5;">
+        Üstteki arama çubuğundan kemik arayabilir (örn: kaval, köprücük, adem elması) veya modele tıklayabilirsin.
+      </p>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

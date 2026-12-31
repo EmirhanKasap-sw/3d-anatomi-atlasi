@@ -1,0 +1,1284 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
+import { getSkeletonInfo } from './skeletonData.js';
+import { getMuscleInfo } from './muscleData.js';
+import { getCardioInfo } from './cardiovascularData.js';
+import { getNervousInfo } from './nervousData.js';
+
+
+// 1. SAHNE, KAMERA VE RENDERER
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0f172a);
+
+const defaultCamPos = new THREE.Vector3(0, 1.2, 4.5);
+const defaultTarget = new THREE.Vector3(0, 0, 0);
+
+const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.05, 1000);
+camera.position.copy(defaultCamPos);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+document.body.appendChild(renderer.domElement);
+
+renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.enablePan = true;
+controls.panSpeed = 1.2;
+controls.zoomToCursor = true;
+controls.screenSpacePanning = true;
+
+// 2. IŞIKLANDIRMA (3 noktalı stüdyo ışığı)
+scene.add(new THREE.AmbientLight(0xffffff, 0.32));
+
+const hemiLight = new THREE.HemisphereLight(0xfff5f0, 0x1e293b, 0.5);
+scene.add(hemiLight);
+
+const frontLight = new THREE.DirectionalLight(0xffffff, 1.8);
+frontLight.position.set(4, 8, 6);
+scene.add(frontLight);
+
+const sideLight = new THREE.DirectionalLight(0xffeedd, 1.1);
+sideLight.position.set(-6, 3, 2);
+scene.add(sideLight);
+
+const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.9);
+rimLight.position.set(0, 4, -7);
+scene.add(rimLight);
+
+// 3. DRACO ÇÖZÜCÜLÜ GLTF LOADER
+const dracoLoader = new DRACOLoader();
+dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
+
+const loader = new GLTFLoader();
+loader.setDRACOLoader(dracoLoader);
+
+// Z-ANATOMY ORTAK KÖK GRUBU (Tüm sistemler milimetrik hizalanır)
+const anatomyRoot = new THREE.Group();
+scene.add(anatomyRoot);
+
+const skeletonGroup = new THREE.Group();
+const muscleGroup = new THREE.Group();
+const cardioGroup = new THREE.Group();
+const nervousGroup = new THREE.Group();
+
+anatomyRoot.add(skeletonGroup);
+anatomyRoot.add(muscleGroup);
+anatomyRoot.add(cardioGroup);
+anatomyRoot.add(nervousGroup);
+
+const clickableParts = [];
+const skeletonMeshes = [];
+const muscleMeshes = [];
+const cardioMeshes = [];
+const nervousMeshes = [];
+
+// KALP ATIŞI PİVOTLARI (Kulakçık ve Karıncık ayrı fazlarda kasılır)
+const heartPivot = new THREE.Group();
+const atriaPivot = new THREE.Group();
+const ventriclePivot = new THREE.Group();
+heartPivot.add(atriaPivot, ventriclePivot);
+cardioGroup.add(heartPivot);
+let heartReady = false;
+
+// NEFES ANİMASYONU PİVOT GRUPLARI
+const skeletonChestPivot = new THREE.Group();
+const skeletonShoulderPivot = new THREE.Group();
+const muscleChestPivot = new THREE.Group();
+const muscleShoulderPivot = new THREE.Group();
+const muscleAbdomenPivot = new THREE.Group();
+const muscleDiaphragmPivot = new THREE.Group();
+
+skeletonGroup.add(skeletonChestPivot, skeletonShoulderPivot);
+muscleGroup.add(muscleChestPivot, muscleShoulderPivot, muscleAbdomenPivot, muscleDiaphragmPivot);
+
+let breathingReady = false;
+let bodyHeight = 1;
+const chestPivotPos = new THREE.Vector3();
+const abdomenPivotPos = new THREE.Vector3();
+const diaphragmPivotPos = new THREE.Vector3();
+
+// FİZİKSEL YÜRÜME / KOŞMA EKLEM PİVOTLARI (4 sistemle senkronize)
+function createLimbRig(parentGroup) {
+  const rig = {
+    leftHip: new THREE.Group(),
+    leftKnee: new THREE.Group(),
+    rightHip: new THREE.Group(),
+    rightKnee: new THREE.Group(),
+    leftShoulder: new THREE.Group(),
+    leftElbow: new THREE.Group(),
+    rightShoulder: new THREE.Group(),
+    rightElbow: new THREE.Group(),
+    attached: false
+  };
+  rig.leftHip.add(rig.leftKnee);
+  rig.rightHip.add(rig.rightKnee);
+  rig.leftShoulder.add(rig.leftElbow);
+  rig.rightShoulder.add(rig.rightElbow);
+  parentGroup.add(rig.leftHip, rig.rightHip, rig.leftShoulder, rig.rightShoulder);
+  return rig;
+}
+
+const limbRigs = {
+  skeleton: createLimbRig(skeletonGroup),
+  muscle: createLimbRig(muscleGroup),
+  cardio: createLimbRig(cardioGroup),
+  nervous: createLimbRig(nervousGroup)
+};
+
+let bodyCenter = new THREE.Vector3();
+let bodyMinY = 0;
+let baseRootPos = new THREE.Vector3();
+let isLocomotionEnabled = false;
+
+function setupRigPositions(rig) {
+  const h = bodyHeight;
+  const hipY = bodyMinY + h * 0.51;
+  const kneeY = bodyMinY + h * 0.27;
+  const shoulderY = bodyMinY + h * 0.81;
+  const elbowY = bodyMinY + h * 0.63;
+  const hipX = h * 0.055;
+  const shoulderX = h * 0.11;
+
+  rig.leftHip.position.set(bodyCenter.x + hipX, hipY, bodyCenter.z);
+  rig.leftKnee.position.set(0, kneeY - hipY, 0);
+
+  rig.rightHip.position.set(bodyCenter.x - hipX, hipY, bodyCenter.z);
+  rig.rightKnee.position.set(0, kneeY - hipY, 0);
+
+  rig.leftShoulder.position.set(bodyCenter.x + shoulderX, shoulderY, bodyCenter.z);
+  rig.leftElbow.position.set(0, elbowY - shoulderY, 0);
+
+  rig.rightShoulder.position.set(bodyCenter.x - shoulderX, shoulderY, bodyCenter.z);
+  rig.rightElbow.position.set(0, elbowY - shoulderY, 0);
+}
+
+function attachLimbsForLayer(layerKey, meshes) {
+  if (!skeletonLoaded) return;
+  const rig = limbRigs[layerKey];
+  if (!rig || rig.attached || meshes.length === 0) return;
+
+  anatomyRoot.updateMatrixWorld(true);
+  setupRigPositions(rig);
+  anatomyRoot.updateMatrixWorld(true);
+
+  const h = bodyHeight;
+  meshes.forEach((mesh) => {
+    // Göğüs/karın nefes pivotlarına bağlı parçaları elleme
+    if (
+      mesh.parent === skeletonChestPivot ||
+      mesh.parent === muscleChestPivot ||
+      mesh.parent === muscleAbdomenPivot ||
+      mesh.parent === muscleDiaphragmPivot
+    ) return;
+
+    const b = new THREE.Box3().setFromObject(mesh);
+    const worldCenter = b.getCenter(new THREE.Vector3());
+    const localCenter = anatomyRoot.worldToLocal(worldCenter);
+
+    const dx = localCenter.x - bodyCenter.x;
+    const relY = (localCenter.y - bodyMinY) / h;
+
+    // Kollar (gövdeden dışarıda kalan kısımlar)
+    if (Math.abs(dx) > h * 0.115 && relY > 0.35 && relY < 0.84) {
+      if (dx > 0) {
+        (relY >= 0.63 ? rig.leftShoulder : rig.leftElbow).attach(mesh);
+      } else {
+        (relY >= 0.63 ? rig.rightShoulder : rig.rightElbow).attach(mesh);
+      }
+    }
+    // Bacaklar (kalça çizgisinin altı)
+    else if (relY < 0.48 && Math.abs(dx) <= h * 0.115) {
+      if (dx >= 0) {
+        (relY >= 0.27 ? rig.leftHip : rig.leftKnee).attach(mesh);
+      } else {
+        (relY >= 0.27 ? rig.rightHip : rig.rightKnee).attach(mesh);
+      }
+    }
+  });
+
+  rig.attached = true;
+}
+
+function resetLimbRigs() {
+  Object.values(limbRigs).forEach((rig) => {
+    rig.leftHip.rotation.set(0, 0, 0);
+    rig.leftKnee.rotation.set(0, 0, 0);
+    rig.rightHip.rotation.set(0, 0, 0);
+    rig.rightKnee.rotation.set(0, 0, 0);
+    rig.leftShoulder.rotation.set(0, 0, 0);
+    rig.leftElbow.rotation.set(0, 0, 0);
+    rig.rightShoulder.rotation.set(0, 0, 0);
+    rig.rightElbow.rotation.set(0, 0, 0);
+  });
+  if (skeletonLoaded) {
+    anatomyRoot.position.copy(baseRootPos);
+    anatomyRoot.rotation.set(0, 0, 0);
+  }
+}
+
+let skeletonLoaded = false;
+let musclesLoaded = false;
+
+function attachBreathingParts() {
+  if (!skeletonLoaded) return;
+
+  anatomyRoot.updateMatrixWorld(true);
+
+  if (!skeletonChestPivot.userData.attached) {
+    skeletonChestPivot.position.copy(chestPivotPos);
+    skeletonShoulderPivot.position.copy(chestPivotPos);
+    skeletonGroup.updateMatrixWorld(true);
+
+    skeletonMeshes.forEach((mesh) => {
+      const n = mesh.name.toLowerCase();
+      if (n.includes('rib') || n.includes('sternum') || n.includes('xiphoid')) {
+        skeletonChestPivot.attach(mesh);
+      } else if (n.includes('clavicle')) {
+        skeletonShoulderPivot.attach(mesh);
+      }
+    });
+    skeletonChestPivot.userData.attached = true;
+  }
+
+  if (musclesLoaded && !muscleChestPivot.userData.attached) {
+    muscleChestPivot.position.copy(chestPivotPos);
+    muscleShoulderPivot.position.copy(chestPivotPos);
+    muscleAbdomenPivot.position.copy(abdomenPivotPos);
+    muscleDiaphragmPivot.position.copy(diaphragmPivotPos);
+    muscleGroup.updateMatrixWorld(true);
+
+    muscleMeshes.forEach((mesh) => {
+      const n = mesh.name.toLowerCase();
+      if (n.includes('diaphragm')) {
+        muscleDiaphragmPivot.attach(mesh);
+      } else if (
+        n.includes('pectoralis') ||
+        n.includes('intercostal') ||
+        n.includes('serratus_anterior') ||
+        n.includes('transversus_thoracis') ||
+        n.includes('subclavius')
+      ) {
+        muscleChestPivot.attach(mesh);
+      } else if (
+        n.includes('rectus_abdominis') ||
+        n.includes('abdominal_oblique') ||
+        n.includes('transversus_abdominis') ||
+        n.includes('linea_alba')
+      ) {
+        muscleAbdomenPivot.attach(mesh);
+      } else if (n.includes('descending_part_of_trapezius')) {
+        muscleShoulderPivot.attach(mesh);
+      }
+    });
+    muscleChestPivot.userData.attached = true;
+  }
+
+  breathingReady = true;
+}
+
+function resetBreathingPivots() {
+  if (!breathingReady) return;
+  skeletonChestPivot.scale.set(1, 1, 1);
+  skeletonChestPivot.position.copy(chestPivotPos);
+  skeletonChestPivot.rotation.set(0, 0, 0);
+  skeletonShoulderPivot.position.copy(chestPivotPos);
+
+  muscleChestPivot.scale.set(1, 1, 1);
+  muscleChestPivot.position.copy(chestPivotPos);
+  muscleChestPivot.rotation.set(0, 0, 0);
+  muscleShoulderPivot.position.copy(chestPivotPos);
+
+  muscleAbdomenPivot.scale.set(1, 1, 1);
+  muscleAbdomenPivot.position.copy(abdomenPivotPos);
+
+  muscleDiaphragmPivot.scale.set(1, 1, 1);
+  muscleDiaphragmPivot.position.copy(diaphragmPivotPos);
+}
+
+// 4. Z-ANATOMY İSKELET YÜKLEME
+loader.load(
+  '/skeleton.glb',
+  (gltf) => {
+    const model = gltf.scene;
+
+    const box = new THREE.Box3().setFromObject(model);
+    const center = box.getCenter(new THREE.Vector3());
+    const size = box.getSize(new THREE.Vector3());
+    const scale = 3.5 / Math.max(size.x, size.y, size.z);
+
+    anatomyRoot.scale.setScalar(scale);
+    anatomyRoot.position.copy(center).multiplyScalar(-scale);
+
+    bodyHeight = size.y;
+    bodyCenter.copy(center);
+    bodyMinY = box.min.y;
+    baseRootPos.copy(anatomyRoot.position);
+
+    chestPivotPos.set(center.x, box.min.y + size.y * 0.72, center.z - size.z * 0.12);
+    abdomenPivotPos.set(center.x, box.min.y + size.y * 0.58, center.z - size.z * 0.12);
+    diaphragmPivotPos.set(center.x, box.min.y + size.y * 0.65, center.z);
+
+    model.traverse((child) => {
+      if (child.isMesh) {
+        child.material = child.material.clone();
+        if (child.material.emissive) {
+          child.material.emissive.setHex(0x000000);
+        }
+
+        const isCartilage = child.name.toLowerCase().includes('cartilage');
+        if (isCartilage) {
+          child.material.color.setHex(0xb8d8e8);
+          child.material.transparent = true;
+          child.material.opacity = 0.62;
+        } else {
+          child.material.color.setHex(0xe8e2d5);
+        }
+
+        child.userData.layer = 'skeleton';
+        child.userData.origOpacity = child.material.opacity;
+        child.userData.origTransparent = child.material.transparent;
+        clickableParts.push(child);
+        skeletonMeshes.push(child);
+      }
+    });
+
+    skeletonGroup.add(model);
+    skeletonLoaded = true;
+    attachBreathingParts();
+    attachLimbsForLayer('skeleton', skeletonMeshes);
+    attachLimbsForLayer('muscle', muscleMeshes);
+    attachLimbsForLayer('cardio', cardioMeshes);
+    attachLimbsForLayer('nervous', nervousMeshes);
+
+  },
+  undefined,
+  (err) => console.error("İskelet yükleme hatası:", err)
+);
+
+// 5. Z-ANATOMY KAS SİSTEMİ YÜKLEME
+loader.load(
+  '/muscles.glb',
+  (gltf) => {
+    const model = gltf.scene;
+
+    model.traverse((child) => {
+      if (child.isMesh) {
+        const lowerName = child.name.toLowerCase();
+
+        const isCoveringLayer =
+          lowerName.includes('fascia') ||
+          lowerName.includes('bursa') ||
+          lowerName.includes('septum') ||
+          lowerName.includes('sheath');
+
+        if (isCoveringLayer) {
+          child.visible = false;
+          child.userData.isCovering = true;
+          return;
+        }
+
+        child.material = child.material.clone();
+        child.material.side = THREE.DoubleSide;
+        if (child.material.emissive) {
+          child.material.emissive.setHex(0x000000);
+        }
+
+        const isTendon =
+          lowerName.includes('tendon') ||
+          lowerName.includes('aponeurosis') ||
+          lowerName.includes('retinaculum') ||
+          lowerName.includes('ligament') ||
+          lowerName.includes('linea_alba') ||
+          lowerName.includes('tract');
+
+        if (isTendon) {
+          child.material.color.setHex(0xe2ddd5);
+          child.material.roughness = 0.45;
+        } else {
+          let hash = 0;
+          for (let i = 0; i < child.name.length; i++) {
+            hash = child.name.charCodeAt(i) + ((hash << 5) - hash);
+          }
+          const shade = (Math.abs(hash) % 10) / 10;
+          const muscleColor = new THREE.Color().setHSL(0.0, 0.58 + shade * 0.1, 0.33 + shade * 0.08);
+
+          child.material.color.copy(muscleColor);
+          child.material.roughness = 0.36;
+          child.material.metalness = 0.08;
+        }
+
+        child.userData.layer = 'muscle';
+        clickableParts.push(child);
+        muscleMeshes.push(child);
+      }
+    });
+
+    muscleGroup.add(model);
+    musclesLoaded = true;
+    attachBreathingParts();
+    attachLimbsForLayer('muscle', muscleMeshes);
+  },
+  undefined,
+  (err) => console.error("Kas sistemi yükleme hatası:", err)
+);
+
+// 6. Z-ANATOMY DOLAŞIM SİSTEMİ YÜKLEME
+loader.load(
+  '/cardiovascular.glb',
+  (gltf) => {
+    const model = gltf.scene;
+    const atriaParts = [];
+    const ventricleParts = [];
+
+    model.traverse((child) => {
+      if (child.isMesh) {
+        const lowerName = child.name.toLowerCase();
+
+        if (lowerName.includes('pericardium')) {
+          child.material = new THREE.MeshPhysicalMaterial({
+            color: 0xf1f5f9,
+            transparent: true,
+            opacity: 0.14,
+            roughness: 0.2,
+            depthWrite: false
+          });
+          child.userData.layer = 'cardio';
+          cardioMeshes.push(child);
+          clickableParts.push(child);
+          return;
+        }
+
+        const isAtrium = lowerName.includes('atrium') || lowerName.includes('auricle') || lowerName.includes('interatrial');
+        const isVentricle = lowerName.includes('ventricle') || lowerName.includes('interventricular') || lowerName.includes('papillary') || lowerName.includes('myocardium') || lowerName.includes('heart');
+        const isValve = lowerName.includes('valve') || lowerName.includes('leaflet') || lowerName.includes('chordae');
+        const isCoronary = lowerName.includes('coronary') || lowerName.includes('cardiac_vein') || lowerName.includes('interventricular_artery') || lowerName.includes('circumflex_artery_of_heart');
+
+        const isVein =
+          lowerName.includes('vein') || lowerName.includes('vena') || lowerName.includes('venous') ||
+          lowerName.includes('sinus') || lowerName.includes('azygos') || lowerName.includes('jugular') ||
+          lowerName.includes('saphenous') || lowerName.includes('cephalic') || lowerName.includes('basilic') ||
+          lowerName.includes('portal');
+
+        const isArtery =
+          lowerName.includes('artery') || lowerName.includes('arterial') || lowerName.includes('aorta') ||
+          lowerName.includes('aortic') || lowerName.includes('carotid') || lowerName.includes('pulmonary_trunk');
+
+        if (isValve) {
+          child.material = new THREE.MeshPhysicalMaterial({
+            color: 0xe7dfd5,
+            roughness: 0.35,
+            clearcoat: 0.4,
+            clearcoatRoughness: 0.3
+          });
+          ventricleParts.push(child);
+        } else if (isAtrium) {
+          child.material = new THREE.MeshPhysicalMaterial({
+            color: 0x7a1c2e,
+            roughness: 0.32,
+            metalness: 0.04,
+            clearcoat: 0.65,
+            clearcoatRoughness: 0.22
+          });
+          atriaParts.push(child);
+        } else if (isVentricle && !isCoronary) {
+          child.material = new THREE.MeshPhysicalMaterial({
+            color: 0x9e1b24,
+            roughness: 0.34,
+            metalness: 0.05,
+            clearcoat: 0.6,
+            clearcoatRoughness: 0.25
+          });
+          ventricleParts.push(child);
+        } else if (isCoronary) {
+          child.material = new THREE.MeshPhysicalMaterial({
+            color: isVein && !isArtery ? 0x2b5597 : 0xb91c1c,
+            roughness: 0.35,
+            clearcoat: 0.35
+          });
+          ventricleParts.push(child);
+        } else if (isVein && !isArtery) {
+          child.material = new THREE.MeshPhysicalMaterial({
+            color: 0x2b5597,
+            roughness: 0.52,
+            metalness: 0.02,
+            clearcoat: 0.15,
+            clearcoatRoughness: 0.45,
+            side: THREE.DoubleSide
+          });
+        } else {
+          child.material = new THREE.MeshPhysicalMaterial({
+            color: 0x8f1d24,
+            roughness: 0.50,
+            metalness: 0.02,
+            clearcoat: 0.15,
+            clearcoatRoughness: 0.45,
+            side: THREE.DoubleSide
+          });
+        }
+
+        if (child.material.emissive) {
+          child.material.emissive.setHex(0x000000);
+        }
+
+        child.userData.layer = 'cardio';
+        clickableParts.push(child);
+        cardioMeshes.push(child);
+      }
+    });
+
+    cardioGroup.add(model);
+
+    const allHeartParts = [...atriaParts, ...ventricleParts];
+    if (allHeartParts.length > 0) {
+      anatomyRoot.updateMatrixWorld(true);
+      const heartBox = new THREE.Box3();
+      allHeartParts.forEach((p) => heartBox.expandByObject(p));
+      const worldCenter = heartBox.getCenter(new THREE.Vector3());
+      const localCenter = cardioGroup.worldToLocal(worldCenter.clone());
+
+      heartPivot.position.copy(localCenter);
+      heartPivot.updateMatrixWorld(true);
+
+      atriaParts.forEach((p) => atriaPivot.attach(p));
+      ventricleParts.forEach((p) => ventriclePivot.attach(p));
+      heartReady = true;
+      attachLimbsForLayer('cardio', cardioMeshes);
+    }
+  },
+  undefined,
+  (err) => console.error("Dolaşım sistemi yükleme hatası:", err)
+);
+
+// 7. Z-ANATOMY SİNİR SİSTEMİ YÜKLEME (Gerçekçi Doku + Göz/Kulak + Sinyal Hazırlığı)
+let nervousMinY = 0;
+let nervousMaxY = 1;
+let nervousAnimReady = false;
+
+loader.load(
+  '/nervous.glb',
+  (gltf) => {
+    const model = gltf.scene;
+
+    model.traverse((child) => {
+      if (child.isMesh) {
+        const lowerName = child.name.toLowerCase();
+
+        // Beyin zarlarını gizle
+        const isMeninges =
+          lowerName.includes('dura_mater') ||
+          lowerName.includes('arachnoid') ||
+          lowerName.includes('pia_mater') ||
+          lowerName.includes('meninges') ||
+          lowerName.includes('tentorium') ||
+          lowerName.includes('falx') ||
+          lowerName.includes('spinal_dura');
+
+        if (isMeninges) {
+          child.visible = false;
+          child.userData.isCovering = true;
+          return;
+        }
+
+        // 1. GÖZ VE KULAK YAPILARI
+        if (lowerName.includes('sclera')) {
+          child.material = new THREE.MeshPhysicalMaterial({ color: 0xf1f5f9, roughness: 0.2, clearcoat: 0.8 });
+          child.userData.nerveRole = 'sensory';
+        } else if (lowerName.includes('iris')) {
+          child.material = new THREE.MeshPhysicalMaterial({ color: 0x3b6e8c, roughness: 0.3, clearcoat: 0.6 });
+          child.userData.nerveRole = 'sensory';
+        } else if (
+          lowerName.includes('cornea') || lowerName.includes('lens') ||
+          lowerName.includes('vitreous') || lowerName.includes('chamber_of_eyeball') ||
+          lowerName.includes('segment_of_eyeball')
+        ) {
+          child.material = new THREE.MeshPhysicalMaterial({
+            color: 0xe0f2fe, transparent: true, opacity: 0.32,
+            roughness: 0.06, clearcoat: 1.0, depthWrite: false
+          });
+          child.userData.nerveRole = 'sensory';
+        } else if (lowerName.includes('retina')) {
+          child.material = new THREE.MeshPhysicalMaterial({ color: 0xc2593f, roughness: 0.4 });
+          child.userData.nerveRole = 'sensory';
+        } else if (lowerName.includes('lacrimal') || lowerName.includes('nasolacrimal')) {
+          child.material = new THREE.MeshPhysicalMaterial({ color: 0xd88c8c, roughness: 0.45 });
+          child.userData.nerveRole = 'sensory';
+        } else if (
+          lowerName.includes('cochlea') || lowerName.includes('vestibule') ||
+          lowerName.includes('tympanic') || lowerName.includes('auditory_tube')
+        ) {
+          child.material = new THREE.MeshPhysicalMaterial({ color: 0xe2dcd0, roughness: 0.35, clearcoat: 0.2 });
+          child.userData.nerveRole = 'sensory';
+
+        // 2. BEYİNCİK (Sıcak koyu pembe-bej)
+        } else if (
+          (lowerName.includes('cerebell') || lowerName.includes('vermis') ||
+           lowerName.includes('flocculus') || lowerName.includes('culmen') ||
+           lowerName.includes('declive') || lowerName.includes('lobule')) &&
+          !lowerName.includes('parietal')
+        ) {
+          child.material = new THREE.MeshPhysicalMaterial({
+            color: 0xc99689, roughness: 0.42, clearcoat: 0.25, clearcoatRoughness: 0.35
+          });
+          child.userData.nerveRole = 'brain';
+
+        // 3. BEYİN SAPI VE OMURİLİK (Miyelinli krem-fildişi)
+        } else if (
+          lowerName.includes('medulla') || lowerName.includes('pons') ||
+          lowerName.includes('midbrain') || lowerName.includes('spinal_cord') ||
+          lowerName.includes('cauda_equina') || lowerName.includes('tract') ||
+          lowerName.includes('fasciculus') || lowerName.includes('peduncle')
+        ) {
+          child.material = new THREE.MeshPhysicalMaterial({
+            color: 0xe8dfc8, roughness: 0.44, clearcoat: 0.18
+          });
+          child.userData.nerveRole = 'nerve';
+
+        // 4. BEYİN KABUĞU VE DERİN BEYİN (Doğal pembe-bej)
+        } else if (
+          lowerName.includes('brain') || lowerName.includes('cerebr') ||
+          lowerName.includes('cortex') || lowerName.includes('lobe') ||
+          lowerName.includes('gyrus') || lowerName.includes('gyri') ||
+          lowerName.includes('sulcus') || lowerName.includes('sulci') ||
+          lowerName.includes('fis-') || lowerName.includes('thalamus') ||
+          lowerName.includes('hippocamp') || lowerName.includes('amygdal') ||
+          lowerName.includes('corpus_callosum') || lowerName.includes('ventricle') ||
+          lowerName.includes('fornix') || lowerName.includes('insula') ||
+          lowerName.includes('caudate') || lowerName.includes('putamen') ||
+          lowerName.includes('globus') || lowerName.includes('cuneus') ||
+          lowerName.includes('pole') || lowerName.includes('commissure') ||
+          lowerName.includes('telencephalon') || lowerName.includes('parietal')
+        ) {
+          child.material = new THREE.MeshPhysicalMaterial({
+            color: 0xdcb4a6, roughness: 0.44, metalness: 0.02,
+            clearcoat: 0.22, clearcoatRoughness: 0.35
+          });
+          child.userData.nerveRole = 'brain';
+
+        // 5. PERİFERİK SİNİR AĞI (Mat organik altın sarısı)
+        } else {
+          child.material = new THREE.MeshPhysicalMaterial({
+            color: 0xd4b254, roughness: 0.48, metalness: 0.02,
+            clearcoat: 0.12, clearcoatRoughness: 0.45, side: THREE.DoubleSide
+          });
+          child.userData.nerveRole = 'nerve';
+        }
+
+        if (child.material.emissive) {
+          child.material.emissive.setHex(0x000000);
+        }
+
+        child.userData.layer = 'nervous';
+        clickableParts.push(child);
+        nervousMeshes.push(child);
+      }
+    });
+
+    nervousGroup.add(model);
+
+    // Elektriksel sinyal dalgası için her sinirin dikey (Y) konumunu kaydet
+    model.updateMatrixWorld(true);
+    const fullBox = new THREE.Box3().setFromObject(model);
+    nervousMinY = fullBox.min.y;
+    nervousMaxY = fullBox.max.y;
+
+    nervousMeshes.forEach((mesh) => {
+      const b = new THREE.Box3().setFromObject(mesh);
+      mesh.userData.nerveY = b.getCenter(new THREE.Vector3()).y;
+    });
+    nervousAnimReady = true;
+    attachLimbsForLayer('nervous', nervousMeshes);
+  },
+  undefined,
+  (err) => console.error("Sinir sistemi yükleme hatası:", err)
+);
+
+
+// 8. OTOMATİK KAMERA ODAKLANMA VE SIFIRLAMA
+let isFocusing = false;
+const targetCamPos = new THREE.Vector3();
+const targetLookAt = new THREE.Vector3();
+
+controls.addEventListener('start', () => {
+  isFocusing = false;
+});
+
+function focusOnMesh(mesh) {
+  const box = new THREE.Box3().setFromObject(mesh);
+  const center = box.getCenter(new THREE.Vector3());
+  const size = box.getSize(new THREE.Vector3());
+  const maxDim = Math.max(size.x, size.y, size.z);
+
+  const distance = Math.max(maxDim * 2.8, 0.45);
+  const direction = new THREE.Vector3()
+    .subVectors(camera.position, controls.target)
+    .normalize();
+
+  targetLookAt.copy(center);
+  targetCamPos.copy(center).addScaledVector(direction, distance);
+  isFocusing = true;
+}
+
+function resetCamera() {
+  targetCamPos.copy(defaultCamPos);
+  targetLookAt.copy(defaultTarget);
+  isFocusing = true;
+}
+
+// 9. SEÇİM VE BİLGİ KARTI GÜNCELLEME
+let selectedPart = null;
+
+function getInfoForMesh(mesh) {
+  if (mesh.userData.layer === 'skeleton') return getSkeletonInfo(mesh.name);
+  if (mesh.userData.layer === 'muscle') return getMuscleInfo(mesh.name);
+  if (mesh.userData.layer === 'cardio') return getCardioInfo(mesh.name);
+  if (mesh.userData.layer === 'nervous') return getNervousInfo(mesh.name); 
+  return null;
+}
+
+
+function highlightAndShowInfo(mesh, customInfo = null) {
+  if (selectedPart && selectedPart.material.emissive) {
+    selectedPart.material.emissive.setHex(0x000000);
+  }
+
+  selectedPart = mesh;
+  if (selectedPart && selectedPart.material.emissive) {
+    selectedPart.material.emissive.setHex(0x0284c7);
+  }
+
+  const info = customInfo || getInfoForMesh(mesh);
+  const colBox = document.getElementById('part-colloquial');
+
+  if (info) {
+    document.getElementById('part-title').innerText = info.title;
+    document.getElementById('part-latin').innerText = info.latin;
+    document.getElementById('part-desc').innerText = info.desc;
+    if (info.colloquial) {
+      colBox.style.display = 'block';
+      colBox.innerHTML = `<strong>Halk Dilinde:</strong> ${info.colloquial}`;
+    } else {
+      colBox.style.display = 'none';
+    }
+  } else {
+    const partName = mesh.name || "İsimsiz Parça";
+    document.getElementById('part-title').innerText = partName.replace(/_/g, ' ');
+    document.getElementById('part-latin').innerText =
+      mesh.userData.layer === 'nervous' ? "Sinir Sistemi (Z-Anatomy)" : "Z-Anatomy Parçası";
+    colBox.style.display = 'none';
+    document.getElementById('part-desc').innerText = `Model ID: "${partName}". Türkçe açıklaması birazdan eklenecek.`;
+  }
+}
+
+// 10. TIKLAMA (RAYCASTING)
+const raycaster = new THREE.Raycaster();
+const mouse = new THREE.Vector2();
+let pointerDownPos = { x: 0, y: 0 };
+
+window.addEventListener('pointerdown', (e) => {
+  pointerDownPos = { x: e.clientX, y: e.clientY };
+});
+
+window.addEventListener('pointerup', (event) => {
+  if (event.button !== 0) return;
+  if (event.target !== renderer.domElement) return;
+  if (Math.hypot(event.clientX - pointerDownPos.x, event.clientY - pointerDownPos.y) > 5) return;
+
+  mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+  mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+
+  raycaster.setFromCamera(mouse, camera);
+
+  const visibleParts = clickableParts.filter((p) => {
+    const layer = p.userData.layer;
+    const groupVisible =
+      layer === 'skeleton' ? skeletonGroup.visible :
+      layer === 'muscle' ? muscleGroup.visible :
+      layer === 'cardio' ? cardioGroup.visible :
+      nervousGroup.visible;
+    return p.visible && groupVisible;
+  });
+
+  const intersects = raycaster.intersectObjects(visibleParts);
+
+  if (intersects.length > 0) {
+    const clickedMesh = intersects[0].object;
+    highlightAndShowInfo(clickedMesh);
+    focusOnMesh(clickedMesh);
+  } else if (selectedPart && selectedPart.material.emissive) {
+    selectedPart.material.emissive.setHex(0x000000);
+    selectedPart = null;
+  }
+});
+
+// 11. ARAMA ÇUBUĞU
+const searchInput = document.getElementById('search-input');
+const searchResults = document.getElementById('search-results');
+
+searchInput.addEventListener('input', (e) => {
+  const query = e.target.value.toLocaleLowerCase('tr').trim();
+  searchResults.innerHTML = '';
+
+  if (!query) {
+    searchResults.style.display = 'none';
+    return;
+  }
+
+  const seenTitles = new Set();
+  const matches = [];
+
+  for (const mesh of clickableParts) {
+    const info = getInfoForMesh(mesh);
+    if (!info || seenTitles.has(info.title)) continue;
+
+    const text = `${info.title} ${info.latin} ${info.colloquial || ''}`.toLocaleLowerCase('tr');
+    if (text.includes(query)) {
+      seenTitles.add(info.title);
+      matches.push({ mesh, info });
+      if (matches.length >= 8) break;
+    }
+  }
+
+  if (matches.length === 0) {
+    searchResults.style.display = 'none';
+    return;
+  }
+
+  matches.forEach(({ mesh, info }) => {
+    const div = document.createElement('div');
+    div.className = 'search-item';
+    div.innerHTML = `<div style="font-size:13px; font-weight:bold; color:#38bdf8;">${info.title}</div>
+                     <div style="font-size:11px; color:#94a3b8; font-style:italic;">${info.latin}${info.colloquial ? ' • ' + info.colloquial : ''}</div>`;
+    div.addEventListener('click', () => {
+      mesh.visible = true;
+      if (mesh.userData.layer === 'nervous') {
+        nervousGroup.visible = true;
+        if (btnNervous) btnNervous.classList.add('active');
+      } else if (mesh.userData.layer === 'cardio') {
+        cardioGroup.visible = true;
+        if (btnCardio) btnCardio.classList.add('active');
+      } else if (mesh.userData.layer === 'muscle') {
+        muscleGroup.visible = true;
+        if (btnMuscle) btnMuscle.classList.add('active');
+      } else {
+        skeletonGroup.visible = true;
+        btnSkeleton.classList.add('active');
+      }
+      highlightAndShowInfo(mesh, info);
+      focusOnMesh(mesh);
+      searchInput.value = info.title;
+      searchResults.style.display = 'none';
+    });
+    searchResults.appendChild(div);
+  });
+
+  searchResults.style.display = 'block';
+});
+
+// 12. KONTROL PANELİ BUTONLARI VE KISAYOLLAR
+const btnSkeleton = document.getElementById('layer-skeleton');
+btnSkeleton.addEventListener('click', () => {
+  skeletonGroup.visible = !skeletonGroup.visible;
+  btnSkeleton.classList.toggle('active', skeletonGroup.visible);
+});
+
+const btnMuscle = document.getElementById('layer-muscle');
+if (btnMuscle) {
+  btnMuscle.addEventListener('click', () => {
+    muscleGroup.visible = !muscleGroup.visible;
+    btnMuscle.classList.toggle('active', muscleGroup.visible);
+  });
+}
+
+const btnCardio = document.getElementById('layer-cardio') || document.getElementById('layer-organ');
+if (btnCardio) {
+  btnCardio.classList.add('active');
+  btnCardio.addEventListener('click', () => {
+    cardioGroup.visible = !cardioGroup.visible;
+    btnCardio.classList.toggle('active', cardioGroup.visible);
+  });
+}
+
+const btnNervous = document.getElementById('layer-nervous');
+if (btnNervous) {
+  btnNervous.classList.add('active');
+  btnNervous.addEventListener('click', () => {
+    nervousGroup.visible = !nervousGroup.visible;
+    btnNervous.classList.toggle('active', nervousGroup.visible);
+  });
+}
+
+let isAnimating = true;
+const btnAnim = document.getElementById('btn-anim');
+btnAnim.addEventListener('click', () => {
+  isAnimating = !isAnimating;
+  btnAnim.innerText = isAnimating ? "💓 Animasyonlar: Açık" : "⏸️ Animasyonlar: Kapalı";
+  btnAnim.classList.toggle('active', isAnimating);
+
+  if (!isAnimating) {
+    if (heartReady) {
+      atriaPivot.scale.set(1, 1, 1);
+      ventriclePivot.scale.set(1, 1, 1);
+      ventriclePivot.rotation.set(0, 0, 0);
+    }
+    resetBreathingPivots();
+    resetLimbRigs();
+    clearMuscleActivityGlow();
+        nervousMeshes.forEach((m) => {
+      if (m !== selectedPart && m.material.emissive) {
+        m.material.emissive.setHex(0x000000);
+      }
+    });
+
+  }
+});
+
+let isXray = false;
+const xrayBtn = document.getElementById('btn-xray');
+xrayBtn.addEventListener('click', () => {
+  isXray = !isXray;
+  xrayBtn.innerText = isXray ? "İskelet X-Ray: Açık" : "İskelet X-Ray: Kapalı";
+  xrayBtn.classList.toggle('active', isXray);
+
+  skeletonMeshes.forEach((part) => {
+    if (isXray) {
+      part.material.transparent = true;
+      part.material.opacity = 0.2;
+      part.material.depthWrite = false;
+    } else {
+      part.material.transparent = part.userData.origTransparent;
+      part.material.opacity = part.userData.origOpacity;
+      part.material.depthWrite = true;
+    }
+    part.material.needsUpdate = true;
+  });
+});
+
+let isMuscleXray = false;
+const muscleXrayBtn = document.getElementById('btn-muscle-xray');
+if (muscleXrayBtn) {
+  muscleXrayBtn.addEventListener('click', () => {
+    isMuscleXray = !isMuscleXray;
+    muscleXrayBtn.innerText = isMuscleXray ? "Kas X-Ray: Açık" : "Kas X-Ray: Kapalı";
+    muscleXrayBtn.classList.toggle('active', isMuscleXray);
+
+    muscleMeshes.forEach((part) => {
+      if (isMuscleXray) {
+        part.material.transparent = true;
+        part.material.opacity = 0.25;
+        part.material.depthWrite = false;
+      } else {
+        part.material.transparent = false;
+        part.material.opacity = 1;
+        part.material.depthWrite = true;
+      }
+      part.material.needsUpdate = true;
+    });
+  });
+}
+
+document.getElementById('btn-hide').addEventListener('click', () => {
+  if (selectedPart) {
+    selectedPart.visible = false;
+    selectedPart.material.emissive.setHex(0x000000);
+    selectedPart = null;
+  }
+});
+
+document.getElementById('btn-show-all').addEventListener('click', () => {
+  clickableParts.forEach((part) => (part.visible = true));
+  skeletonGroup.visible = true;
+  btnSkeleton.classList.add('active');
+  muscleGroup.visible = true;
+  if (btnMuscle) btnMuscle.classList.add('active');
+  cardioGroup.visible = true;
+  if (btnCardio) btnCardio.classList.add('active');
+  nervousGroup.visible = true;
+  if (btnNervous) btnNervous.classList.add('active');
+});
+
+const btnResetCam = document.getElementById('btn-reset-cam');
+if (btnResetCam) {
+  btnResetCam.addEventListener('click', resetCamera);
+}
+
+window.addEventListener('keydown', (e) => {
+  if (document.activeElement === searchInput) return;
+  if (e.key === 'r' || e.key === 'R') {
+    resetCamera();
+  }
+});
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// 13. FİZYOLOJİK ANİMASYON MOTORU (Dinlenme / Yürüme / Koşma)
+const activityModes = {
+  rest: {
+    bpm: 69, resp: 14,
+    heartFreq: 1.15, heartPower: 1.0,
+    breathFreq: 1.45, breathDepth: 1.0,
+    nerveSpeed: 0.42, nervePower: 0.85,
+    muscleGlow: 0
+  },
+  walk: {
+    bpm: 105, resp: 22,
+    heartFreq: 1.75, heartPower: 1.25,
+    breathFreq: 2.30, breathDepth: 1.35,
+    nerveSpeed: 0.72, nervePower: 1.0,
+    muscleGlow: 0.28
+  },
+  run: {
+    bpm: 165, resp: 36,
+    heartFreq: 2.75, heartPower: 1.55,
+    breathFreq: 3.80, breathDepth: 1.75,
+    nerveSpeed: 1.25, nervePower: 1.25,
+    muscleGlow: 0.58
+  }
+};
+
+let currentMode = 'rest';
+const physioStats = document.getElementById('physio-stats');
+const modeButtons = {
+  rest: document.getElementById('mode-rest'),
+  walk: document.getElementById('mode-walk'),
+  run: document.getElementById('mode-run')
+};
+
+function clearMuscleActivityGlow() {
+  muscleMeshes.forEach((m) => {
+    if (m !== selectedPart && m.material.emissive) {
+      m.material.emissive.setHex(0x000000);
+    }
+  });
+}
+
+function setActivityMode(mode) {
+  currentMode = mode;
+  Object.entries(modeButtons).forEach(([key, btn]) => {
+    const btnLocomotion = document.getElementById('btn-locomotion');
+if (btnLocomotion) {
+  btnLocomotion.addEventListener('click', () => {
+    isLocomotionEnabled = !isLocomotionEnabled;
+    btnLocomotion.innerText = isLocomotionEnabled
+      ? "🏃 Fiziksel Hareket: Açık"
+      : "🧍 Fiziksel Hareket: Kapalı";
+    btnLocomotion.classList.toggle('active', isLocomotionEnabled);
+    if (!isLocomotionEnabled) resetLimbRigs();
+  });
+}
+
+
+    if (btn) btn.classList.toggle('active', key === mode);
+  });
+  if (physioStats) {
+    const cfg = activityModes[mode];
+    physioStats.innerText = `❤️ ${cfg.bpm} BPM • 🫁 ${cfg.resp}/dk`;
+  }
+  if (mode === 'rest') clearMuscleActivityGlow();
+  if (mode === 'rest') resetLimbRigs();
+
+  
+}
+
+Object.entries(modeButtons).forEach(([key, btn]) => {
+  if (btn) btn.addEventListener('click', () => setActivityMode(key));
+});
+
+// Pürüzsüz geçiş için faz biriktiriciler
+let lastFrameTime = performance.now();
+let heartPhase = 0;
+let breathPhase = 0;
+let nervePhase = 0;
+let gaitPhase = 0;
+
+function isActiveLocomotorMuscle(name, mode) {
+  const n = name.toLowerCase();
+  const legMuscles =
+    n.includes('quadriceps') || n.includes('rectus_femoris') || n.includes('vastus') ||
+    n.includes('biceps_femoris') || n.includes('semitendinosus') || n.includes('semimembranosus') ||
+    n.includes('gastrocnemius') || n.includes('soleus') || n.includes('tibialis_anterior') ||
+    n.includes('gluteus');
+
+  if (mode === 'run') {
+    return legMuscles || n.includes('rectus_abdominis') || n.includes('deltoid') || n.includes('iliopsoas');
+  }
+  return legMuscles;
+}
+
+function updateAnimations() {
+  const now = performance.now();
+  const dt = Math.min((now - lastFrameTime) * 0.001, 0.05);
+  lastFrameTime = now;
+
+  if (!isAnimating) return;
+
+  const cfg = activityModes[currentMode];
+  heartPhase = (heartPhase + dt * cfg.heartFreq) % 1;
+  breathPhase += dt * cfg.breathFreq;
+  nervePhase = (nervePhase + dt * cfg.nerveSpeed) % 1;
+  gaitPhase += dt * (currentMode === 'run' ? 7.5 : 5.0);
+
+  // 1. Kalp Atışı (Aktiviteye göre hızlanır ve güçlenir)
+  if (heartReady) {
+    let atriaSqueeze = 0;
+    if (heartPhase < 0.16) {
+      atriaSqueeze = Math.sin((heartPhase / 0.16) * Math.PI) * cfg.heartPower;
+    }
+    atriaPivot.scale.set(
+      1 - atriaSqueeze * 0.045,
+      1 - atriaSqueeze * 0.03,
+      1 - atriaSqueeze * 0.045
+    );
+
+    let ventSqueeze = 0;
+    if (heartPhase > 0.14 && heartPhase < 0.42) {
+      const t = (heartPhase - 0.14) / 0.28;
+      ventSqueeze = Math.sin(t * Math.PI) * cfg.heartPower;
+    }
+    ventriclePivot.scale.set(
+      1 - ventSqueeze * 0.055,
+      1 + ventSqueeze * 0.015,
+      1 - ventSqueeze * 0.055
+    );
+    ventriclePivot.rotation.y = ventSqueeze * 0.045;
+  }
+
+  // 2. Nefes Alıp Verme (Aktiviteye göre hızlanır ve derinleşir)
+  if (breathingReady) {
+    const rawWave = (Math.sin(breathPhase - Math.PI / 2) + 1) * 0.5;
+    const breath = Math.pow(rawWave, 1.35) * cfg.breathDepth;
+
+    const chestScaleX = 1 + breath * 0.034;
+    const chestScaleY = 1 + breath * 0.012;
+    const chestScaleZ = 1 + breath * 0.048;
+    const chestLift = breath * (bodyHeight * 0.004);
+    const chestTilt = -breath * 0.042;
+
+    skeletonChestPivot.scale.set(chestScaleX, chestScaleY, chestScaleZ);
+    skeletonChestPivot.position.y = chestPivotPos.y + chestLift;
+    skeletonChestPivot.rotation.x = chestTilt;
+
+    muscleChestPivot.scale.set(chestScaleX, chestScaleY, chestScaleZ);
+    muscleChestPivot.position.y = chestPivotPos.y + chestLift;
+    muscleChestPivot.rotation.x = chestTilt;
+
+    const shoulderLift = breath * (bodyHeight * 0.0045);
+    skeletonShoulderPivot.position.y = chestPivotPos.y + shoulderLift;
+    muscleShoulderPivot.position.y = chestPivotPos.y + shoulderLift;
+
+    muscleAbdomenPivot.scale.set(1 + breath * 0.016, 1, 1 + breath * 0.038);
+
+    muscleDiaphragmPivot.position.y = diaphragmPivotPos.y - breath * (bodyHeight * 0.013);
+    muscleDiaphragmPivot.scale.set(1 + breath * 0.03, 1 - breath * 0.045, 1 + breath * 0.03);
+  }
+
+  // 3. Sinir Sistemi Elektriksel Sinyal Dalgası (Koşarken hızlanır ve yoğunlaşır)
+  if (nervousAnimReady && nervousGroup.visible) {
+    const heightSpan = nervousMaxY - nervousMinY || 1;
+    const wavePos = 1 - nervePhase;
+
+    nervousMeshes.forEach((mesh) => {
+      if (mesh === selectedPart || !mesh.material.emissive) return;
+      const role = mesh.userData.nerveRole;
+      if (role === 'sensory') return;
+
+      const normY = (mesh.userData.nerveY - nervousMinY) / heightSpan;
+
+      if (role === 'brain') {
+        const glow = (Math.sin(breathPhase * 2 + normY * 12) + 1) * 0.5 * 0.14 * cfg.nervePower;
+        mesh.material.emissive.setRGB(glow * 0.4, glow * 0.75, glow);
+      } else {
+        const dist = Math.abs(normY - wavePos);
+        if (dist < 0.14) {
+          const intensity = Math.pow(1 - dist / 0.14, 2) * cfg.nervePower;
+          mesh.material.emissive.setRGB(intensity * 0.25, intensity * 0.75, intensity);
+        } else {
+          mesh.material.emissive.setHex(0x000000);
+        }
+      }
+    });
+  }
+
+  // 4. Yürüme & Koşma Sırasında Aktif Çalışan Kasların Isı Vurgusu
+  if (cfg.muscleGlow > 0 && muscleGroup.visible) {
+    const pulse = (Math.sin(gaitPhase) + 1) * 0.5;
+    const glow = cfg.muscleGlow * (0.45 + pulse * 0.55);
+
+    muscleMeshes.forEach((mesh) => {
+      if (mesh === selectedPart || !mesh.material.emissive) return;
+      if (isActiveLocomotorMuscle(mesh.name, currentMode)) {
+        mesh.material.emissive.setRGB(glow * 0.9, glow * 0.22, 0.02);
+      } else {
+        mesh.material.emissive.setHex(0x000000);
+      }
+    });
+  }
+    // 5. Fiziksel Yürüme ve Koşma Hareketi (Kol/Bacak Sallanması + Diz/Dirsek Bükülmesi)
+  if (isLocomotionEnabled && currentMode !== 'rest' && skeletonLoaded) {
+    const isRun = currentMode === 'run';
+    const swing = Math.sin(gaitPhase);
+
+    const hipAmp = isRun ? 0.58 : 0.42;
+    const armAmp = isRun ? 0.65 : 0.38;
+    const kneeMax = isRun ? 1.05 : 0.65;
+    const elbowBase = isRun ? -1.15 : -0.32;
+
+
+    // Dizler sadece geriye doğru bükülür
+    const leftKneeBend = Math.max(0, Math.cos(gaitPhase)) * kneeMax;
+    const rightKneeBend = Math.max(0, -Math.cos(gaitPhase)) * kneeMax;
+
+    Object.values(limbRigs).forEach((rig) => {
+      if (!rig.attached) return;
+
+      // Bacaklar (zıt fazda sallanır)
+      rig.leftHip.rotation.x = -swing * hipAmp;
+      rig.rightHip.rotation.x = swing * hipAmp;
+
+      rig.leftKnee.rotation.x = leftKneeBend;
+      rig.rightKnee.rotation.x = rightKneeBend;
+
+      // Kollar (bacaklarla ters yönde sallanır)
+      rig.leftShoulder.rotation.x = swing * armAmp;
+      rig.rightShoulder.rotation.x = -swing * armAmp;
+
+      rig.leftElbow.rotation.x = elbowBase - Math.max(0, swing) * (isRun ? 0.25 : 0.12);
+      rig.rightElbow.rotation.x = elbowBase - Math.max(0, -swing) * (isRun ? 0.25 : 0.12);
+    });
+
+    // Hafif dikey sekme ve koşarken öne eğilme
+    const bounce = Math.abs(Math.sin(gaitPhase)) * (isRun ? 0.08 : 0.025);
+    anatomyRoot.position.y = baseRootPos.y + bounce;
+    anatomyRoot.rotation.x = isRun ? 0.11 : 0.03;
+  }
+
+}
+
+
+// 14. ANA DÖNGÜ
+function animate() {
+  requestAnimationFrame(animate);
+
+  if (isFocusing) {
+    camera.position.lerp(targetCamPos, 0.08);
+    controls.target.lerp(targetLookAt, 0.08);
+    if (
+      camera.position.distanceTo(targetCamPos) < 0.01 &&
+      controls.target.distanceTo(targetLookAt) < 0.01
+    ) {
+      isFocusing = false;
+    }
+  }
+
+  updateAnimations();
+  controls.update();
+  renderer.render(scene, camera);
+}
+animate();
