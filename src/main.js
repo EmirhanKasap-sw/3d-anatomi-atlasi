@@ -979,6 +979,52 @@ if (muscleXrayBtn) {
     });
   });
 }
+let isBrainXray = false;
+
+// Dış kabuk (korteks) parçalarını ayırır, derin yapıları (talamus, hipokampus vb.) opak bırakır
+function isBrainCortexMesh(name = '') {
+  const n = name.toLowerCase();
+
+  // Derin yapılar: X-Ray açıkken net görünmesi gerekenler
+  const deepStructures = [
+    'thalamus', 'hippocampus', 'amygdala', 'callosum', 'fornix',
+    'caudate', 'putamen', 'pallidus', 'striatum', 'ventricle',
+    'pituitary', 'hypophysis', 'pineal', 'brainstem', 'pons',
+    'medulla', 'midbrain', 'mesencephalon', 'cerebellum', 'vermis',
+    'optic', 'olfactory', 'nerve', 'tract', 'peduncle', 'chiasm'
+  ];
+  if (deepStructures.some((k) => n.includes(k))) return false;
+
+  // Dış korteks / lob yapıları: Şeffaflaşacak olanlar
+  const cortexKeywords = [
+    'cortex', 'cerebr', 'gyrus', 'sulcus', 'lobe', 'lobus',
+    'frontal', 'parietal', 'temporal', 'occipital', 'insula',
+    'hemisphere', 'telencephalon', 'operculum', 'pole', 'cuneus', 'precuneus'
+  ];
+  return cortexKeywords.some((k) => n.includes(k));
+}
+
+const btnBrainXray = document.getElementById('btn-brain-xray');
+if (btnBrainXray) {
+  btnBrainXray.addEventListener('click', () => {
+    isBrainXray = !isBrainXray;
+    btnBrainXray.innerText = isBrainXray
+      ? "🧠 Beyin X-Ray: Açık"
+      : "🧠 Beyin X-Ray: Kapalı";
+    btnBrainXray.classList.toggle('active', isBrainXray);
+
+    nervousMeshes.forEach((mesh) => {
+      if (!mesh.material) return;
+      if (isBrainCortexMesh(mesh.name)) {
+        mesh.material.transparent = isBrainXray;
+        mesh.material.opacity = isBrainXray ? 0.16 : 1.0;
+        mesh.material.depthWrite = !isBrainXray;
+        mesh.material.needsUpdate = true;
+      }
+    });
+  });
+}
+
 
 document.getElementById('btn-hide').addEventListener('click', () => {
   if (selectedPart) {
