@@ -23,7 +23,13 @@ Three.js ve Z-Anatomy modelleri kullanılarak geliştirilmiş, tarayıcı tabanl
 ## 🚀 Kurulum ve Çalıştırma
 
 ```bash
-git clone [https://github.com/EmirhanKasap-sw/3d-anatomi-atlasi.git](https://github.com/EmirhanKasap-sw/3d-anatomi-atlasi.git)
+git clone https://github.com/EmirhanKasap-sw/3d-anatomi-atlasi.git
 cd 3d-anatomi-atlasi
 npm install
 npm run dev
+```
+
+## 🗺️ Planlanan Geliştirmeler
+
+- [ ] İç Organlar katmanı (Akciğerler, Mide, Karaciğer, Böbrekler)
+- [ ] Beyin kabuğu (korteks) için özel X-Ray modu
