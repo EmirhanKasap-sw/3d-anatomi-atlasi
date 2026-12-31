@@ -770,7 +770,37 @@ loader.load(
   (err) => console.error("Sinir sistemi yükleme hatası:", err)
 );
 
-// 7.5. Z-ANATOMY İÇ ORGANLAR YÜKLEME
+// 7.5. Z-ANATOMY İÇ ORGANLAR YÜKLEME (Prosedürel Organik Doku + Islak Materyal)
+function createOrganicBumpMap() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Organik hücresel / damarsı mikro pürüz
+  for (let i = 0; i < 2400; i++) {
+    const x = Math.random() * 256;
+    const y = Math.random() * 256;
+    const r = Math.random() * 5 + 1;
+    const shade = Math.floor(Math.random() * 70 + 95);
+    ctx.fillStyle = `rgba(${shade}, ${shade}, ${shade}, 0.18)`;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 3);
+  return tex;
+}
+
+const organBumpMap = createOrganicBumpMap();
+
 loader.load(
   '/organs.glb',
   (gltf) => {
@@ -784,51 +814,114 @@ loader.load(
           child.visible = false;
           child.userData.isCovering = true;
           return;
-        } else {
-          let colorHex = 0xc97b74;
-          let roughness = 0.42;
-          let clearcoat = 0.25;
-
-          if (lowerName.includes('lung') || lowerName.includes('pulmo')) {
-            colorHex = 0xd69696;
-            roughness = 0.55;
-            clearcoat = 0.12;
-          } else if (lowerName.includes('liver') || lowerName.includes('hepar')) {
-            colorHex = 0x6e2624;
-            roughness = 0.30;
-            clearcoat = 0.55;
-          } else if (lowerName.includes('gallbladder') || lowerName.includes('bile')) {
-            colorHex = 0x5c7a3b;
-          } else if (lowerName.includes('spleen') || lowerName.includes('splen')) {
-            colorHex = 0x5e2234;
-          } else if (lowerName.includes('stomach') || lowerName.includes('gaster') || lowerName.includes('esophagus')) {
-            colorHex = 0xc9786b;
-          } else if (lowerName.includes('kidney') || lowerName.includes('ren')) {
-            colorHex = 0x7a342e;
-            clearcoat = 0.4;
-          } else if (lowerName.includes('pancreas')) {
-            colorHex = 0xd9b37c;
-          } else if (lowerName.includes('trachea') || lowerName.includes('bronch') || lowerName.includes('larynx')) {
-            colorHex = 0xdcd6cc;
-            roughness = 0.48;
-          } else if (
-            lowerName.includes('colon') || lowerName.includes('intestin') ||
-            lowerName.includes('jejunum') || lowerName.includes('ileum') ||
-            lowerName.includes('duodenum') || lowerName.includes('caecum') ||
-            lowerName.includes('rectum')
-          ) {
-            colorHex = 0xd49b8a;
-          }
-
-          child.material = new THREE.MeshPhysicalMaterial({
-            color: colorHex,
-            roughness,
-            metalness: 0.02,
-            clearcoat,
-            clearcoatRoughness: 0.3,
-            side: THREE.DoubleSide
-          });
         }
+
+        // Varsayılan ıslak organ dokusu
+        let colorHex = 0xc26e68;
+        let roughness = 0.36;
+        let clearcoat = 0.65;
+        let clearcoatRoughness = 0.2;
+        let bumpScale = 0.0025;
+        let sheenColor = 0xffb4a2;
+
+        if (lowerName.includes('lung') || lowerName.includes('pulmo')) {
+          // Akciğer: Süngerimsi, daha mat ve hafif dokulu
+          colorHex = 0xc98286;
+          roughness = 0.64;
+          clearcoat = 0.14;
+          clearcoatRoughness = 0.5;
+          bumpScale = 0.0045;
+          sheenColor = 0xffcfd2;
+        } else if (lowerName.includes('liver') || lowerName.includes('hepar')) {
+          // Karaciğer: Koyu bordo-kahve, çok parlak ıslak kapsül
+          colorHex = 0x5c1a1b;
+          roughness = 0.22;
+          clearcoat = 0.88;
+          clearcoatRoughness = 0.12;
+          bumpScale = 0.0015;
+          sheenColor = 0xa83232;
+        } else if (lowerName.includes('gallbladder') || lowerName.includes('bile')) {
+          // Safra kesesi: Parlak koyu zeytin yeşili
+          colorHex = 0x3e6b2c;
+          roughness = 0.24;
+          clearcoat = 0.8;
+          clearcoatRoughness = 0.15;
+          sheenColor = 0x80b918;
+        } else if (lowerName.includes('spleen') || lowerName.includes('splen')) {
+          // Dalak: Koyu mor-bordo, parlak
+          colorHex = 0x541b2e;
+          roughness = 0.26;
+          clearcoat = 0.78;
+          sheenColor = 0x9d4edd;
+        } else if (lowerName.includes('stomach') || lowerName.includes('gaster') || lowerName.includes('esophagus') || lowerName.includes('oesophagus')) {
+          // Mide ve yemek borusu: Canlı pembe-mercan, ıslak
+          colorHex = 0xb85d56;
+          roughness = 0.3;
+          clearcoat = 0.72;
+          clearcoatRoughness = 0.18;
+          bumpScale = 0.003;
+        } else if (lowerName.includes('kidney') || lowerName.includes('ren')) {
+          // Böbrek: Koyu kızıl-kahve, parlak kapsül
+          colorHex = 0x6b2622;
+          roughness = 0.25;
+          clearcoat = 0.8;
+          clearcoatRoughness = 0.15;
+        } else if (lowerName.includes('pancreas')) {
+          // Pankreas: Lobüllü sarımsı-krem, daha mat
+          colorHex = 0xd4a96a;
+          roughness = 0.52;
+          clearcoat = 0.28;
+          bumpScale = 0.004;
+          sheenColor = 0xffe5b4;
+        } else if (lowerName.includes('trachea') || lowerName.includes('bronch') || lowerName.includes('larynx') || lowerName.includes('epiglottis')) {
+          // Soluk borusu & bronşlar: Kıkırdaksı fildişi-pembe
+          colorHex = 0xd8cfc4;
+          roughness = 0.46;
+          clearcoat = 0.22;
+          bumpScale = 0.002;
+          sheenColor = 0xf8f9fa;
+        } else if (lowerName.includes('colon') || lowerName.includes('caecum') || lowerName.includes('rectum') || lowerName.includes('appendix')) {
+          // Kalın bağırsak: Hafif koyu et pembesi, ıslak
+          colorHex = 0xb87466;
+          roughness = 0.32;
+          clearcoat = 0.68;
+          bumpScale = 0.003;
+        } else if (lowerName.includes('jejunum') || lowerName.includes('ileum') || lowerName.includes('duodenum') || lowerName.includes('intestin')) {
+          // İnce bağırsak: Daha açık sıcak pembe, ıslak
+          colorHex = 0xce8a7a;
+          roughness = 0.30;
+          clearcoat = 0.72;
+          bumpScale = 0.0028;
+        } else if (lowerName.includes('thyroid') || lowerName.includes('gland')) {
+          // Bezler (tiroid, tükürük vb.): Damarsı kırmızımsı pembe
+          colorHex = 0xa8484b;
+          roughness = 0.38;
+          clearcoat = 0.5;
+        }
+
+        // Her parçaya çok hafif doğal ton farkı ver (yapay tekdüzelik kırılır)
+        const baseColor = new THREE.Color(colorHex);
+        let hash = 0;
+        for (let i = 0; i < child.name.length; i++) {
+          hash = child.name.charCodeAt(i) + ((hash << 5) - hash);
+        }
+        const offset = ((Math.abs(hash) % 10) - 5) * 0.008;
+        baseColor.offsetHSL(0, offset, offset);
+
+        child.material = new THREE.MeshPhysicalMaterial({
+          color: baseColor,
+          roughness,
+          metalness: 0.02,
+          clearcoat,
+          clearcoatRoughness,
+          bumpMap: organBumpMap,
+          bumpScale,
+          sheen: 0.45,
+          sheenRoughness: 0.55,
+          sheenColor: new THREE.Color(sheenColor),
+          ior: 1.42,
+          side: THREE.DoubleSide
+        });
 
         if (child.material.emissive) {
           child.material.emissive.setHex(0x000000);
@@ -847,6 +940,7 @@ loader.load(
   undefined,
   (err) => console.error("İç organlar yükleme hatası:", err)
 );
+
 
 // 8. OTOMATİK KAMERA ODAKLANMA VE SIFIRLAMA
 let isFocusing = false;
