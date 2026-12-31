@@ -32,4 +32,4 @@ npm run dev
 ## 🗺️ Planlanan Geliştirmeler
 
 - [ ] İç Organlar katmanı (Akciğerler, Mide, Karaciğer, Böbrekler)
-- [ ] Beyin kabuğu (korteks) için özel X-Ray modu
+- [X] Beyin kabuğu (korteks) için özel X-Ray modu
