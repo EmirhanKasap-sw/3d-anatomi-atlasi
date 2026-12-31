@@ -1197,6 +1197,38 @@ if (btnBrainXray) {
     });
   });
 }
+let isOrgansXray = false;
+
+function isInnerOrganStructure(name = '') {
+  const n = name.toLowerCase();
+  const innerKeywords = [
+    'trachea', 'bronch', 'bile', 'gallbladder',
+    'pancreatic duct', 'pancreatic_duct',
+    'renal pelvis', 'renal_pelvis', 'ureter'
+  ];
+  return innerKeywords.some((k) => n.includes(k));
+}
+
+const btnOrgansXray = document.getElementById('btn-organs-xray');
+if (btnOrgansXray) {
+  btnOrgansXray.addEventListener('click', () => {
+    isOrgansXray = !isOrgansXray;
+    btnOrgansXray.innerText = isOrgansXray
+      ? " Organ X-Ray: Açık"
+      : " Organ X-Ray: Kapalı";
+    btnOrgansXray.classList.toggle('active', isOrgansXray);
+
+    organsMeshes.forEach((mesh) => {
+      if (!mesh.material) return;
+      if (!isInnerOrganStructure(mesh.name)) {
+        mesh.material.transparent = isOrgansXray;
+        mesh.material.opacity = isOrgansXray ? 0.18 : 1.0;
+        mesh.material.depthWrite = !isOrgansXray;
+        mesh.material.needsUpdate = true;
+      }
+    });
+  });
+}
 
 document.getElementById('btn-hide').addEventListener('click', () => {
   if (selectedPart) {
