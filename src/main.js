@@ -56,7 +56,64 @@ scene.add(rimLight);
 const dracoLoader = new DRACOLoader();
 dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
 
-const loader = new GLTFLoader();
+// YÜKLEME EKRANI YÖNETİCİSİ (PRELOADER)
+const loaderScreen = document.getElementById('loader-screen');
+const loaderBar = document.getElementById('loader-bar');
+const loaderPercent = document.getElementById('loader-percent');
+const loaderStatus = document.getElementById('loader-status');
+
+let maxLoadPercent = 0;
+
+function getLoadingLabel(url) {
+  const lower = (url || '').toLowerCase();
+  if (lower.includes('skeleton')) return 'İskelet sistemi hazırlanıyor...';
+  if (lower.includes('muscle')) return 'Kas sistemi yükleniyor...';
+  if (lower.includes('cardio') || lower.includes('vascular')) return 'Dolaşım sistemi bağlanıyor...';
+  if (lower.includes('nervous') || lower.includes('brain')) return 'Sinir sistemi haritalanıyor...';
+  if (lower.includes('organ')) return 'İç organlar yerleştiriliyor...';
+  if (lower.includes('draco')) return '3D model çözücü başlatılıyor...';
+  return 'Anatomik katmanlar yükleniyor...';
+}
+
+function updateLoaderUI(percent, statusText) {
+  if (loaderBar) loaderBar.style.width = `${percent}%`;
+  if (loaderPercent) loaderPercent.innerText = `%${percent}`;
+  if (loaderStatus && statusText) loaderStatus.innerText = statusText;
+}
+
+function hideLoaderScreen() {
+  if (!loaderScreen || loaderScreen.classList.contains('hidden')) return;
+  updateLoaderUI(100, 'Atlas hazır!');
+  setTimeout(() => {
+    loaderScreen.classList.add('hidden');
+    setTimeout(() => {
+      loaderScreen.style.display = 'none';
+    }, 600);
+  }, 300);
+}
+
+const loadingManager = new THREE.LoadingManager();
+
+loadingManager.onProgress = (url, itemsLoaded, itemsTotal) => {
+  if (itemsTotal <= 0) return;
+  const rawPercent = Math.round((itemsLoaded / itemsTotal) * 100);
+  // Yüzde çubuğunun geri zıplamasını önle ve bitene kadar %98'de tut
+  maxLoadPercent = Math.max(maxLoadPercent, Math.min(rawPercent, 98));
+  updateLoaderUI(maxLoadPercent, getLoadingLabel(url));
+};
+
+loadingManager.onLoad = () => {
+  hideLoaderScreen();
+};
+
+loadingManager.onError = (url) => {
+  console.warn('Yükleme hatası:', url);
+  // Tek bir dosya hata verse bile kullanıcı ekranda kilitli kalmasın
+  setTimeout(hideLoaderScreen, 1500);
+};
+
+const loader = new GLTFLoader(loadingManager);
+
 loader.setDRACOLoader(dracoLoader);
 
 // Z-ANATOMY ORTAK KÖK GRUBU (Tüm sistemler milimetrik hizalanır)
