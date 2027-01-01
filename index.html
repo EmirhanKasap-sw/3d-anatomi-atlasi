@@ -89,6 +89,80 @@ body.theme-clinic {
   color: #ffffff;
   font-weight: 600;
 }
+/* 3D KESİT (MRI) PANELİ */
+.clip-section {
+  margin: 10px 0;
+}
+
+.clip-controls {
+  margin-top: 8px;
+  padding: 8px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+}
+
+.clip-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#clip-slider {
+  flex: 1;
+  accent-color: #38bdf8;
+  cursor: pointer;
+}
+
+#clip-value {
+  font-size: 11px;
+  color: #38bdf8;
+  font-weight: 600;
+  min-width: 34px;
+  text-align: right;
+}
+/* SOL PANEL KAYDIRMA (SCROLL) VE İNCE SCROLLBAR */
+.sidebar-scroll {
+  .sidebar-scroll {
+  box-sizing: border-box;
+  max-height: calc(100vh - 40px) !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  overscroll-behavior: contain;
+  padding-right: 10px;
+}
+
+  max-height: calc(100vh - 32px) !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  overscroll-behavior: contain;
+  padding-right: 10px;
+}
+
+.sidebar-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.sidebar-scroll::-webkit-scrollbar-track {
+  background: rgba(15, 23, 42, 0.35);
+  border-radius: 999px;
+}
+
+.sidebar-scroll::-webkit-scrollbar-thumb {
+  background: rgba(56, 189, 248, 0.45);
+  border-radius: 999px;
+}
+
+.sidebar-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(56, 189, 248, 0.8);
+}
+
+/* Buton aralıklarını hafif sıkılaştır */
+.sidebar-scroll .btn {
+  padding-top: 7px;
+  padding-bottom: 7px;
+  margin-bottom: 5px;
+}
 
     </style>
   </head>
@@ -113,7 +187,8 @@ body.theme-clinic {
     </div>
 
     <!-- Sol üst: Kontrol ve Katman Paneli -->
-    <div id="control-panel" style="
+    <div id="control-panel" class="sidebar-scroll" style="
+
       position: absolute; top: 20px; left: 20px; width: 220px;
       background: rgba(15, 23, 42, 0.85); color: #f8fafc;
       padding: 16px; border-radius: 12px; border: 1px solid #334155;
@@ -158,6 +233,22 @@ body.theme-clinic {
       <button id="btn-muscle-xray" class="btn">Kas X-Ray: Kapalı</button>
       <button id="btn-brain-xray" class="btn"> Beyin X-Ray: Kapalı</button>
       <button id="btn-organs-xray" class="btn">Organ X-Ray: Kapalı</button>
+<div class="clip-section">
+  <div class="theme-label">3D KESİT (MRI)</div>
+  <div class="theme-grid">
+    <button id="clip-off" class="theme-btn active">✕ Kapalı</button>
+    <button id="clip-y" class="theme-btn">↕ Yatay (Y)</button>
+    <button id="clip-x" class="theme-btn">↔ Yan (X)</button>
+    <button id="clip-z" class="theme-btn">⤢ Ön-Arka</button>
+  </div>
+  <div id="clip-controls" class="clip-controls" style="display: none;">
+    <div class="clip-slider-row">
+      <input type="range" id="clip-slider" min="0" max="100" value="65" step="0.5" />
+      <span id="clip-value">%65</span>
+    </div>
+    <button id="btn-clip-flip" class="theme-btn" style="width: 100%; margin-top: 6px;">⇄ Yönü Ters Çevir</button>
+  </div>
+</div>
 
       <button id="btn-hide" class="btn">Seçili Parçayı Gizle</button>
       <button id="btn-show-all" class="btn">Tümünü Göster</button>

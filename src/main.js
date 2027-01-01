@@ -21,6 +21,7 @@ camera.position.copy(defaultCamPos);
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setClearColor(0x000000, 0);
 renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.localClippingEnabled = true;
 document.body.appendChild(renderer.domElement);
 
 
@@ -1050,7 +1051,11 @@ window.addEventListener('pointerup', (event) => {
     return p.visible && groupVisible;
   });
 
-  const intersects = raycaster.intersectObjects(visibleParts);
+    const rawIntersects = raycaster.intersectObjects(visibleParts);
+  const intersects = isClipEnabled
+    ? rawIntersects.filter((hit) => clipPlane.distanceToPoint(hit.point) >= 0)
+    : rawIntersects;
+
 
   if (intersects.length > 0) {
     const clickedMesh = intersects[0].object;
@@ -1752,6 +1757,138 @@ function updateThemeEffects() {
   sparkleDust.material.opacity = 0.74 + Math.sin(t * 1.2) * 0.12;
   sparkleGlintA.material.opacity = 0.52 + Math.sin(t * 2.5) * 0.44;
   sparkleGlintB.material.opacity = 0.52 + Math.cos(t * 3.1 + 1.2) * 0.44;
+}
+// 13.6. 3D KESİT ALMA (MRI / CROSS-SECTION MOTORU)
+const clipPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0);
+let clipAxis = 'off';
+let clipFlipped = false;
+let isClipEnabled = false;
+
+const clipRanges = {
+  y: { min: -1.8, max: 1.8, defaultVal: 65 },  // Göğüs kafesi hizasından başlar
+  x: { min: -0.95, max: 0.95, defaultVal: 50 }, // Tam orta hat (sagital)
+  z: { min: -0.45, max: 0.45, defaultVal: 50 }  // Gövde ortası (koronal)
+};
+
+// Kesit yerini gösteren şeffaf 3D lazer düzlemi
+const clipHelper = new THREE.Group();
+const clipPlaneGeo = new THREE.PlaneGeometry(1, 1);
+const clipFillMat = new THREE.MeshBasicMaterial({
+  color: 0x38bdf8,
+  transparent: true,
+  opacity: 0.08,
+  side: THREE.DoubleSide,
+  depthWrite: false
+});
+const clipBorderMat = new THREE.LineBasicMaterial({
+  color: 0x38bdf8,
+  transparent: true,
+  opacity: 0.75
+});
+clipHelper.add(
+  new THREE.Mesh(clipPlaneGeo, clipFillMat),
+  new THREE.LineSegments(new THREE.EdgesGeometry(clipPlaneGeo), clipBorderMat)
+);
+clipHelper.visible = false;
+scene.add(clipHelper);
+
+const clipButtons = {
+  off: document.getElementById('clip-off'),
+  y: document.getElementById('clip-y'),
+  x: document.getElementById('clip-x'),
+  z: document.getElementById('clip-z')
+};
+const clipControls = document.getElementById('clip-controls');
+const clipSlider = document.getElementById('clip-slider');
+const clipValue = document.getElementById('clip-value');
+const btnClipFlip = document.getElementById('btn-clip-flip');
+
+function syncClippingMaterials() {
+  anatomyRoot.traverse((child) => {
+    if (!child.isMesh || !child.material) return;
+
+    if (child.userData.origSide === undefined) {
+      child.userData.origSide = child.material.side;
+    }
+
+    if (isClipEnabled) {
+      child.material.clippingPlanes = [clipPlane];
+      child.material.side = THREE.DoubleSide;
+    } else {
+      child.material.clippingPlanes = [];
+      child.material.side = child.userData.origSide;
+    }
+    child.material.needsUpdate = true;
+  });
+}
+
+function updateClipPlane() {
+  if (!isClipEnabled || !clipSlider) return;
+
+  const range = clipRanges[clipAxis];
+  const pct = Number(clipSlider.value);
+  const worldPos = range.min + (pct / 100) * (range.max - range.min);
+  const sign = clipFlipped ? 1 : -1;
+
+  if (clipAxis === 'y') {
+    clipPlane.normal.set(0, sign, 0);
+    clipHelper.rotation.set(-Math.PI / 2, 0, 0);
+    clipHelper.position.set(0, worldPos, 0);
+    clipHelper.scale.set(1.8, 1.0, 1);
+  } else if (clipAxis === 'x') {
+    clipPlane.normal.set(sign, 0, 0);
+    clipHelper.rotation.set(0, Math.PI / 2, 0);
+    clipHelper.position.set(worldPos, 0, 0);
+    clipHelper.scale.set(1.0, 3.8, 1);
+  } else if (clipAxis === 'z') {
+    clipPlane.normal.set(0, 0, sign);
+    clipHelper.rotation.set(0, 0, 0);
+    clipHelper.position.set(0, 0, worldPos);
+    clipHelper.scale.set(1.8, 3.8, 1);
+  }
+
+  clipPlane.constant = -sign * worldPos;
+
+  if (clipValue) {
+    clipValue.innerText = `%${Math.round(pct)}`;
+  }
+}
+
+function setClipAxis(axis) {
+  clipAxis = axis;
+  isClipEnabled = axis !== 'off';
+
+  Object.entries(clipButtons).forEach(([key, btn]) => {
+    if (btn) btn.classList.toggle('active', key === axis);
+  });
+
+  if (clipControls) {
+    clipControls.style.display = isClipEnabled ? 'block' : 'none';
+  }
+
+  clipHelper.visible = isClipEnabled;
+
+  if (isClipEnabled && clipSlider) {
+    clipSlider.value = clipRanges[axis].defaultVal;
+    updateClipPlane();
+  }
+
+  syncClippingMaterials();
+}
+
+Object.entries(clipButtons).forEach(([key, btn]) => {
+  if (btn) btn.addEventListener('click', () => setClipAxis(key));
+});
+
+if (clipSlider) {
+  clipSlider.addEventListener('input', updateClipPlane);
+}
+
+if (btnClipFlip) {
+  btnClipFlip.addEventListener('click', () => {
+    clipFlipped = !clipFlipped;
+    updateClipPlane();
+  });
 }
 
 // 14. ANA DÖNGÜ
