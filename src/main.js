@@ -1062,6 +1062,9 @@ function highlightAndShowInfo(mesh, customInfo = null) {
 
   if (info) {
     document.getElementById('part-title').innerText = info.title;
+    if (isInspectMode && selectedPart !== inspectCandidate) exitInspectMode();
+setInspectCandidate(selectedPart);
+
     document.getElementById('part-latin').innerText = info.latin;
     document.getElementById('part-desc').innerText = info.desc;
     if (info.colloquial) {
@@ -1073,6 +1076,9 @@ function highlightAndShowInfo(mesh, customInfo = null) {
   } else {
     const partName = mesh.name || "İsimsiz Parça";
     document.getElementById('part-title').innerText = partName.replace(/_/g, ' ');
+    if (isInspectMode && selectedPart !== inspectCandidate) exitInspectMode();
+setInspectCandidate(selectedPart);
+
     document.getElementById('part-latin').innerText =
       mesh.userData.layer === 'nervous' ? "Sinir Sistemi (Z-Anatomy)" : "Z-Anatomy Parçası";
     colBox.style.display = 'none';
@@ -1395,6 +1401,9 @@ document.getElementById('btn-hide').addEventListener('click', () => {
     selectedPart.visible = false;
     selectedPart.material.emissive.setHex(0x000000);
     selectedPart = null;
+    if (isInspectMode) exitInspectMode();
+setInspectCandidate(null);
+
   }
 });
 
@@ -2004,6 +2013,178 @@ if (window.innerWidth <= 768) {
   camera.position.copy(defaultCamPos);
 }
 window.addEventListener('resize', adjustCameraForViewport);
+
+// 13.8. ÖZEL İNCELEME (İZOLASYON VE YAKINLAŞTIRMA) MODU
+const btnInspect = document.getElementById('btn-inspect');
+let inspectCandidate = null;
+let isInspectMode = false;
+let savedVisibility = new Map();
+let savedInspectCam = null;
+let inspectAnimFrame = null;
+
+function isTargetOrChild(obj, target) {
+  let curr = obj;
+  while (curr) {
+    if (curr === target) return true;
+    curr = curr.parent;
+  }
+  return false;
+}
+
+function cancelInspectCameraAnim() {
+  if (inspectAnimFrame) {
+    cancelAnimationFrame(inspectAnimFrame);
+    inspectAnimFrame = null;
+  }
+}
+
+// Kullanıcı kamerayı eliyle oynatırsa otomatik geçişi hemen bırak
+if (typeof controls !== 'undefined' && controls) {
+  controls.addEventListener('start', cancelInspectCameraAnim);
+}
+
+function animateCameraTo(destPos, destTarget, duration = 550) {
+  cancelInspectCameraAnim();
+  const startPos = camera.position.clone();
+  const startTarget = controls.target.clone();
+  const startTime = performance.now();
+
+  function step(now) {
+    const t = Math.min((now - startTime) / duration, 1);
+    const ease = 1 - Math.pow(1 - t, 3); // yumuşak yavaşlama (ease-out)
+    camera.position.lerpVectors(startPos, destPos, ease);
+    controls.target.lerpVectors(startTarget, destTarget, ease);
+    controls.update();
+
+    if (t < 1) {
+      inspectAnimFrame = requestAnimationFrame(step);
+    } else {
+      inspectAnimFrame = null;
+    }
+  }
+  inspectAnimFrame = requestAnimationFrame(step);
+}
+
+function setInspectCandidate(mesh) {
+  inspectCandidate = mesh || null;
+  if (!btnInspect) return;
+
+  if (isInspectMode) {
+    btnInspect.style.display = 'block';
+    return;
+  }
+
+  btnInspect.style.display = inspectCandidate ? 'block' : 'none';
+  btnInspect.classList.remove('active');
+  btnInspect.innerText = '🔍 Özel İncele';
+}
+
+function enterInspectMode(target) {
+  if (!target) return;
+
+  // Önceki tüm görünürlük ve kamera ayarlarını yedekle
+  savedVisibility.clear();
+  anatomyRoot.traverse((obj) => {
+    savedVisibility.set(obj, obj.visible);
+    if (obj.isMesh) {
+      obj.visible = isTargetOrChild(obj, target);
+    }
+  });
+
+  // Hedefin ve üst gruplarının kesin görünür olduğundan emin ol
+  let parent = target;
+  while (parent) {
+    parent.visible = true;
+    parent = parent.parent;
+  }
+
+  savedInspectCam = {
+    pos: camera.position.clone(),
+    target: controls.target.clone(),
+    minDistance: controls.minDistance,
+    near: camera.near
+  };
+
+  // Parçanın tam boyutunu ve merkezini hesapla
+  const box = new THREE.Box3().setFromObject(target);
+  const center = box.getCenter(new THREE.Vector3());
+  const size = box.getSize(new THREE.Vector3());
+  const maxDim = Math.max(size.x, size.y, size.z, 0.02);
+
+  const vFov = THREE.MathUtils.degToRad(camera.fov);
+  const hFov = 2 * Math.atan(Math.tan(vFov / 2) * camera.aspect);
+  const minFov = Math.min(vFov, hFov);
+  const fitDistance = ((maxDim / 2) / Math.tan(minFov / 2)) * 1.75;
+
+  // Küçük damar/kemiklerde yakınlaşınca kesilme olmasın
+  controls.minDistance = Math.max(maxDim * 0.65, 0.03);
+  camera.near = Math.min(0.01, fitDistance * 0.05);
+  camera.updateProjectionMatrix();
+
+  // Mevcut bakış açısını koruyarak parçaya yumuşakça uç
+  const viewDir = camera.position.clone().sub(center);
+  if (viewDir.lengthSq() < 0.0001) viewDir.set(0, 0.15, 1);
+  viewDir.normalize();
+  const destPos = center.clone().addScaledVector(viewDir, fitDistance);
+
+  isInspectMode = true;
+  if (btnInspect) {
+    btnInspect.style.display = 'block';
+    btnInspect.classList.add('active');
+    btnInspect.innerText = '✕ İncelemeden Çık (ESC)';
+  }
+
+  animateCameraTo(destPos, center, 600);
+}
+
+function exitInspectMode() {
+  if (!isInspectMode) return;
+  isInspectMode = false;
+
+  savedVisibility.forEach((wasVisible, obj) => {
+    obj.visible = wasVisible;
+  });
+  savedVisibility.clear();
+
+  if (savedInspectCam) {
+    controls.minDistance = savedInspectCam.minDistance;
+    camera.near = savedInspectCam.near;
+    camera.updateProjectionMatrix();
+    animateCameraTo(savedInspectCam.pos, savedInspectCam.target, 550);
+    savedInspectCam = null;
+  }
+
+  if (btnInspect) {
+    btnInspect.classList.remove('active');
+    btnInspect.innerText = '🔍 Özel İncele';
+    btnInspect.style.display = inspectCandidate ? 'block' : 'none';
+  }
+}
+
+if (btnInspect) {
+  btnInspect.addEventListener('click', (e) => {
+    e.stopPropagation(); // Mobilde kartı yanlışlıkla küçültmesin
+    if (isInspectMode) {
+      exitInspectMode();
+    } else if (inspectCandidate) {
+      enterInspectMode(inspectCandidate);
+    }
+  });
+}
+
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && isInspectMode) {
+    exitInspectMode();
+  }
+});
+
+// "Tümünü Göster" veya "Görünümü Sıfırla" basılırsa özel incelemeden çık
+['btn-show-all', 'btn-reset-cam'].forEach((id) => {
+  const el = document.getElementById(id);
+  if (el) el.addEventListener('click', () => {
+    if (isInspectMode) exitInspectMode();
+  });
+});
 
 // 14. ANA DÖNGÜ
 function animate() {

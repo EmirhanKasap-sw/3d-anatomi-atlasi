@@ -388,6 +388,30 @@ canvas {
     max-width: 310px;
   }
 }
+/* ÖZEL İNCELE (İZOLASYON) BUTONU */
+.inspect-btn {
+  width: 100%;
+  margin-top: 12px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  background: linear-gradient(135deg, rgba(2, 132, 199, 0.9), rgba(56, 189, 248, 0.85));
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.inspect-btn:hover {
+  filter: brightness(1.12);
+  transform: translateY(-1px);
+}
+
+.inspect-btn.active {
+  background: linear-gradient(135deg, rgba(220, 38, 38, 0.9), rgba(239, 68, 68, 0.85));
+  border-color: rgba(248, 113, 113, 0.7);
+}
 
     </style>
   </head>
@@ -518,6 +542,8 @@ canvas {
       <p id="part-desc" style="margin: 0; font-size: 14px; line-height: 1.5;">
         Üstteki arama çubuğundan kemik arayabilir (örn: kaval, köprücük, adem elması) veya modele tıklayabilirsin.
       </p>
+          <button id="btn-inspect" class="inspect-btn" style="display: none;">🔍 Özel İncele</button>
+
     </div>
 
     <script type="module" src="/src/main.js"></script>
