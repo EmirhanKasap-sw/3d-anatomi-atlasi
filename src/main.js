@@ -1073,7 +1073,41 @@ lazyLoader.load(
   undefined,
   (err) => console.error("İç organlar yükleme hatası:", err)
 );
-// 7.6. Z-ANATOMY EKLEMLER VE BAĞLAR YÜKLEME
+// 7.6. Z-ANATOMY EKLEMLER VE BAĞLAR YÜKLEME (Lifli Doku + Anatomik PBR Materyal)
+function createFibrousBumpMap() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Kolajen liflerini taklit eden ince paralel çizgiler
+  for (let i = 0; i < 420; i++) {
+    const x = Math.random() * 256;
+    const shade = Math.floor(Math.random() * 75 + 95);
+    ctx.strokeStyle = `rgba(${shade}, ${shade}, ${shade}, 0.28)`;
+    ctx.lineWidth = Math.random() * 1.6 + 0.4;
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.bezierCurveTo(
+      x + (Math.random() - 0.5) * 14, 85,
+      x + (Math.random() - 0.5) * 14, 170,
+      x + (Math.random() - 0.5) * 6, 256
+    );
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(4, 4);
+  return tex;
+}
+
+const fibrousBumpMap = createFibrousBumpMap();
+
 lazyLoader.load(
   '/joints.glb',
   (gltf) => {
@@ -1092,31 +1126,85 @@ lazyLoader.load(
           lowerName.includes('symphysis');
 
         const isCapsule = lowerName.includes('capsule');
+        const isMembrane = lowerName.includes('membrane') || lowerName.includes('retinaculum');
+        const isFlavum = lowerName.includes('flavum');
+
+        // Her parçaya çok hafif doğal ton farkı (üst üste binen bağlar ayrışsın)
+        let hash = 0;
+        for (let i = 0; i < child.name.length; i++) {
+          hash = child.name.charCodeAt(i) + ((hash << 5) - hash);
+        }
+        const offset = ((Math.abs(hash) % 10) - 5) * 0.007;
 
         if (isCartilageOrDisc) {
+          // Kıkırdak / Omurga Diski / Menisküs: Parlak, yarı saydam inci-buz mavisi
+          const col = new THREE.Color(0x9bd3eb).offsetHSL(0, offset, offset);
           child.material = new THREE.MeshPhysicalMaterial({
-            color: 0xbfe0f5,
-            roughness: 0.28,
-            clearcoat: 0.55,
+            color: col,
+            roughness: 0.22,
+            metalness: 0.02,
+            clearcoat: 0.78,
+            clearcoatRoughness: 0.16,
+            sheen: 0.4,
+            sheenColor: new THREE.Color(0xe0f2fe),
             transparent: true,
-            opacity: 0.85,
+            opacity: 0.86,
+            ior: 1.44,
             side: THREE.DoubleSide
           });
         } else if (isCapsule) {
+          // Eklem Kapsülü: İnce, yarı saydam zar (içindeki bağlar görünür)
           child.material = new THREE.MeshPhysicalMaterial({
-            color: 0xebe5d8,
-            roughness: 0.45,
+            color: 0xd8e0e8,
+            roughness: 0.36,
+            clearcoat: 0.35,
+            bumpMap: fibrousBumpMap,
+            bumpScale: 0.0018,
             transparent: true,
-            opacity: 0.72,
+            opacity: 0.42,
+            depthWrite: false,
+            side: THREE.DoubleSide
+          });
+        } else if (isMembrane) {
+          // Kemikler Arası Zarlar: İnce lifli gümüş-bej zar
+          const col = new THREE.Color(0xd5cfc2).offsetHSL(0, offset, offset);
+          child.material = new THREE.MeshPhysicalMaterial({
+            color: col,
+            roughness: 0.46,
+            clearcoat: 0.2,
+            bumpMap: fibrousBumpMap,
+            bumpScale: 0.003,
+            transparent: true,
+            opacity: 0.68,
+            side: THREE.DoubleSide
+          });
+        } else if (isFlavum) {
+          // Sarı Bağ (Ligamentum flavum): Elastin zengini sıcak sarımsı-krem
+          const col = new THREE.Color(0xdfd08a).offsetHSL(0, offset, offset);
+          child.material = new THREE.MeshPhysicalMaterial({
+            color: col,
+            roughness: 0.38,
+            clearcoat: 0.28,
+            bumpMap: fibrousBumpMap,
+            bumpScale: 0.0035,
+            sheen: 0.35,
+            sheenColor: new THREE.Color(0xfef3c7),
             side: THREE.DoubleSide
           });
         } else {
-          // Bağlar (Ligamentler): Lifli fildişi-krem doku
+          // Ana Bağlar (Ligamentler): Sedefli, lifli kolajen dokusu
+          const col = new THREE.Color(0xdce2e8).offsetHSL(0, offset, offset);
           child.material = new THREE.MeshPhysicalMaterial({
-            color: 0xe3dccb,
-            roughness: 0.42,
-            metalness: 0.02,
-            clearcoat: 0.18,
+            color: col,
+            roughness: 0.36,
+            metalness: 0.04,
+            clearcoat: 0.32,
+            clearcoatRoughness: 0.28,
+            bumpMap: fibrousBumpMap,
+            bumpScale: 0.0035,
+            sheen: 0.55,
+            sheenRoughness: 0.45,
+            sheenColor: new THREE.Color(0xf8fafc),
             side: THREE.DoubleSide
           });
         }
@@ -1131,15 +1219,15 @@ lazyLoader.load(
       }
     });
 
-        jointsGroup.add(model);
+    jointsGroup.add(model);
     jointsLoaded = true;
     attachBreathingParts();
     attachLimbsForLayer('joints', jointsMeshes);
-
   },
   undefined,
   (err) => console.error('Eklemler yükleme hatası:', err)
 );
+
 
 
 // 8. OTOMATİK KAMERA ODAKLANMA VE SIFIRLAMA
