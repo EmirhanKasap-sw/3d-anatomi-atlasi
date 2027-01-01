@@ -605,6 +605,83 @@ canvas {
     max-height: 52vh !important;
   }
 }
+/* İç Organlar Alt Sistem Paneli */
+#organs-subpanel {
+  display: none;
+  flex-direction: column;
+  gap: 6px;
+  margin: -2px 0 8px 6px;
+  padding: 8px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.45);
+  border-left: 2px solid #38bdf8;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+  border-right: 1px solid rgba(148, 163, 184, 0.14);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+}
+#organs-subpanel.open {
+  display: flex;
+}
+.organs-sub-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  opacity: 0.72;
+  padding: 0 2px;
+}
+.organs-sub-actions {
+  display: flex;
+  gap: 6px;
+}
+.organs-sub-link {
+  background: none;
+  border: none;
+  color: #38bdf8;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0;
+  font-family: inherit;
+}
+.organs-sub-link:hover {
+  text-decoration: underline;
+}
+.organs-sub-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+.organ-sub-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 6px 6px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(30, 41, 59, 0.55);
+  color: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.16s ease;
+  font-family: inherit;
+  white-space: nowrap;
+}
+.organ-sub-btn:hover {
+  border-color: rgba(56, 189, 248, 0.55);
+}
+.organ-sub-btn.active {
+  background: linear-gradient(135deg, rgba(2, 132, 199, 0.85), rgba(14, 165, 233, 0.85));
+  border-color: #38bdf8;
+  color: #ffffff;
+}
+.organ-sub-btn.full-width {
+  grid-column: span 2;
+}
 
     </style>
   </head>
@@ -657,10 +734,31 @@ canvas {
     ">
       <h3 style="margin: 0 0 10px 0; font-size: 15px; color: #38bdf8;">Katmanlar</h3>
       <button id="layer-skeleton" class="btn active">🦴 İskelet Sistemi</button>
+      <button id="layer-joints" class="btn">🔗 Eklemler & Bağlar</button>
+
       <button id="layer-muscle" class="btn active">💪 Kas Sistemi</button>
-      <button id="layer-cardio" class="btn active">🫀 Dolaşım Sistemi</button>
-      <button id="layer-nervous" class="btn active">🧠 Sinir Sistemi</button>
-      <button id="btn-organs" class="btn active">🫁 İç Organlar</button>
+      <button id="layer-cardio" class="btn">🫀 Dolaşım Sistemi</button>
+      <button id="layer-nervous" class="btn">🧠 Sinir Sistemi</button>
+      <button id="btn-organs" class="btn">🫁 İç Organlar</button>
+      <!-- İç Organlar Alt Sistem Sekmeleri -->
+<div id="organs-subpanel" aria-label="İç Organ Alt Sistemleri">
+  <div class="organs-sub-header">
+    <span>Alt Sistemler</span>
+    <div class="organs-sub-actions">
+      <button type="button" id="organs-sub-all" class="organs-sub-link">Tümü</button>
+      <span>·</span>
+      <button type="button" id="organs-sub-none" class="organs-sub-link">Temizle</button>
+    </div>
+  </div>
+  <div class="organs-sub-grid">
+    <button type="button" class="organ-sub-btn active" data-sub="respiratory">🫁 Solunum</button>
+    <button type="button" class="organ-sub-btn active" data-sub="digestive">🍽️ Sindirim</button>
+    <button type="button" class="organ-sub-btn active" data-sub="urinary">💧 Boşaltım</button>
+    <button type="button" class="organ-sub-btn active" data-sub="reproductive">🧬 Üreme</button>
+    <button type="button" class="organ-sub-btn active full-width" data-sub="other">✨ Bezler, Dalak & Diğer</button>
+  </div>
+</div>
+
 
 
 

@@ -51,7 +51,12 @@ const organsDictionary = [
 
   // Üreme Sistemi
   { keys: ['prostate'], title: 'Prostat Bezi', latin: 'Prostata', colloquial: 'Prostat', desc: 'Mesanenin hemen altında yer alan, üreme sıvısının bir kısmını üreten bezdir.' },
-  { keys: ['testis', 'epididymis', 'ductus deferens', 'seminal', 'ejaculatory', 'penis'], title: 'Üreme Sistemi Yapısı', latin: 'Systema genitale', colloquial: 'Üreme organı', desc: 'Üreme hücrelerinin üretimi ve taşınmasında görev alan anatomik yapıdır.' }
+  { keys: ['testis', 'epididymis', 'ductus deferens', 'seminal', 'ejaculatory', 'penis'], title: 'Üreme Sistemi Yapısı', latin: 'Systema genitale', colloquial: 'Üreme organı', desc: 'Üreme hücrelerinin üretimi ve taşınmasında görev alan anatomik yapıdır.' },
+    // Lenfoid Organlar
+  { keys: ['spleen'], title: 'Dalak', latin: 'Splen (Lien)', colloquial: 'Dalak', desc: 'Yaşlanmış kan hücrelerini süzen, kan depolayan ve bağışıklık sistemine destek olan lenfoid organdır.' },
+  { keys: ['thymus'], title: 'Timus Bezi', latin: 'Thymus', colloquial: 'Timus bezi', desc: 'Göğüs kemiğinin arkasında yer alan, bağışıklık sistemindeki T-lenfositlerin olgunlaşmasını sağlayan organdır.' },
+  { keys: ['palatine tonsil', 'tonsil'], title: 'Bademcik', latin: 'Tonsilla palatina', colloquial: 'Bademcik', desc: 'Boğazın iki yanında bulunan, ağız ve burun yoluyla giren mikroplara karşı ilk savunmayı yapan lenfoid dokudur.' },
+
 ];
 
 export function getOrganInfo(meshName = '') {
@@ -68,3 +73,4 @@ export function getOrganInfo(meshName = '') {
   }
   return null;
 }
+ 
