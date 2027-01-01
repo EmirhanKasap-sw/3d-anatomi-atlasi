@@ -573,7 +573,42 @@ loader.load(
   (err) => console.error("İskelet yükleme hatası:", err)
 );
 
-// 5. Z-ANATOMY KAS SİSTEMİ YÜKLEME
+// 5. Z-ANATOMY KAS SİSTEMİ YÜKLEME (Lifli Doku + Gerçekçi PBR Materyal)
+function createMuscleFiberMaps() {
+  const bumpCanvas = document.createElement('canvas');
+  bumpCanvas.width = 256;
+  bumpCanvas.height = 256;
+  const bCtx = bumpCanvas.getContext('2d');
+
+  bCtx.fillStyle = '#808080';
+  bCtx.fillRect(0, 0, 256, 256);
+
+  // Kas fasiküllerini (lif demetlerini) taklit eden sık paralel çizgiler
+  for (let i = 0; i < 650; i++) {
+    const x = Math.random() * 256;
+    const isDark = Math.random() > 0.45;
+    const shade = isDark ? Math.floor(Math.random() * 45 + 45) : Math.floor(Math.random() * 55 + 165);
+    bCtx.strokeStyle = `rgba(${shade}, ${shade}, ${shade}, 0.32)`;
+    bCtx.lineWidth = Math.random() * 1.4 + 0.4;
+    bCtx.beginPath();
+    bCtx.moveTo(x, 0);
+    bCtx.bezierCurveTo(
+      x + (Math.random() - 0.5) * 10, 85,
+      x + (Math.random() - 0.5) * 10, 170,
+      x + (Math.random() - 0.5) * 4, 256
+    );
+    bCtx.stroke();
+  }
+
+  const bumpTex = new THREE.CanvasTexture(bumpCanvas);
+  bumpTex.wrapS = THREE.RepeatWrapping;
+  bumpTex.wrapT = THREE.RepeatWrapping;
+  bumpTex.repeat.set(5, 5);
+  return bumpTex;
+}
+
+const muscleFiberBumpMap = createMuscleFiberMaps();
+
 loader.load(
   '/muscles.glb',
   (gltf) => {
@@ -595,12 +630,6 @@ loader.load(
           return;
         }
 
-        child.material = child.material.clone();
-        child.material.side = THREE.DoubleSide;
-        if (child.material.emissive) {
-          child.material.emissive.setHex(0x000000);
-        }
-
         const isTendon =
           lowerName.includes('tendon') ||
           lowerName.includes('aponeurosis') ||
@@ -610,19 +639,51 @@ loader.load(
           lowerName.includes('tract');
 
         if (isTendon) {
-          child.material.color.setHex(0xe2ddd5);
-          child.material.roughness = 0.45;
+          // Tendon & Aponevroz: Sedefli, lifli gümüş-fildişi
+          child.material = new THREE.MeshPhysicalMaterial({
+            color: 0xe6e1d8,
+            roughness: 0.38,
+            metalness: 0.03,
+            clearcoat: 0.35,
+            clearcoatRoughness: 0.28,
+            bumpMap: muscleFiberBumpMap,
+            bumpScale: 0.0025,
+            sheen: 0.55,
+            sheenRoughness: 0.45,
+            sheenColor: new THREE.Color(0xf8fafc),
+            side: THREE.DoubleSide
+          });
         } else {
+          // Her kas grubuna hafif doğal ton farkı (komşu kaslar birbirinden net ayrılır)
           let hash = 0;
           for (let i = 0; i < child.name.length; i++) {
             hash = child.name.charCodeAt(i) + ((hash << 5) - hash);
           }
           const shade = (Math.abs(hash) % 10) / 10;
-          const muscleColor = new THREE.Color().setHSL(0.0, 0.58 + shade * 0.1, 0.33 + shade * 0.08);
+          const muscleColor = new THREE.Color().setHSL(
+            0.992,                 // Hafif koyu anatomik kırmızı-bordo tonu
+            0.54 + shade * 0.12,   // Doğal doygunluk farkı
+            0.27 + shade * 0.08    // Derinlikli ışık-gölge kontrastı
+          );
 
-          child.material.color.copy(muscleColor);
-          child.material.roughness = 0.36;
-          child.material.metalness = 0.08;
+          child.material = new THREE.MeshPhysicalMaterial({
+            color: muscleColor,
+            roughness: 0.42,
+            metalness: 0.02,
+            clearcoat: 0.42,
+            clearcoatRoughness: 0.28,
+            bumpMap: muscleFiberBumpMap,
+            bumpScale: 0.0045,
+            sheen: 0.48,
+            sheenRoughness: 0.5,
+            sheenColor: new THREE.Color(0xff9e9e),
+            ior: 1.4,
+            side: THREE.DoubleSide
+          });
+        }
+
+        if (child.material.emissive) {
+          child.material.emissive.setHex(0x000000);
         }
 
         child.userData.layer = 'muscle';
@@ -639,6 +700,7 @@ loader.load(
   undefined,
   (err) => console.error("Kas sistemi yükleme hatası:", err)
 );
+
 
 // 6. Z-ANATOMY DOLAŞIM SİSTEMİ YÜKLEME
 lazyLoader.load(
