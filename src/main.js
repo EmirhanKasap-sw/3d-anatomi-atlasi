@@ -2185,6 +2185,473 @@ window.addEventListener('keydown', (e) => {
     if (isInspectMode) exitInspectMode();
   });
 });
+// 13.9. GERÇEK ZAMANLI 3D KAN AKIŞI SİMÜLASYONU (PARTİKÜL + ŞEFFAF DAMAR + NABIZ)
+const btnBloodFlow = document.getElementById('btn-blood-flow');
+let isBloodFlowActive = false;
+let bloodSystemReady = false;
+
+let bloodPoints = null;
+let bloodPositions = null;
+let bloodColors = null;
+let bloodParticles = [];
+const savedVesselMats = new Map();
+
+let smoothBps = 68 / 60;
+let smoothSpeed = 0.24;
+let bloodBeatPhase = 0;
+let lastBloodTick = performance.now();
+
+function isFiniteVec3(v) {
+  return v && Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z);
+}
+
+function createBloodGlowTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  const grad = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+  grad.addColorStop(0.0, 'rgba(255, 255, 255, 1.0)');
+  grad.addColorStop(0.35, 'rgba(255, 255, 255, 0.95)');
+  grad.addColorStop(0.7, 'rgba(255, 255, 255, 0.35)');
+  grad.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(canvas);
+}
+
+function classifyCardioMesh(mesh) {
+  const n = (mesh.name || '').toLowerCase();
+  if (/heart|cor\b|ventric|atrium|auricl|myocard|pericard|valve|leaflet|chordae|papillary|kalp/.test(n)) {
+    return 'heart';
+  }
+  if (/vein|vena|venous|jugular|saphen|cephalic|basilic|azygos|sinus|toplardamar/.test(n)) {
+    return 'vein';
+  }
+  if (/arter|aort|carotid|subclav|brachi|radial|ulnar|iliac|femor|tibial|coronary|atardamar/.test(n)) {
+    return 'artery';
+  }
+  const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+  if (mat && mat.color) {
+    return mat.color.b > mat.color.r + 0.04 ? 'vein' : 'artery';
+  }
+  return 'artery';
+}
+
+function buildVesselPaths(points, heartLocal, maxStep) {
+  if (points.length < 6) return [];
+
+  let minD = Infinity;
+  let maxD = -Infinity;
+  const withDist = [];
+  for (const p of points) {
+    if (!isFiniteVec3(p)) continue;
+    const d = p.distanceTo(heartLocal);
+    if (!Number.isFinite(d)) continue;
+    if (d < minD) minD = d;
+    if (d > maxD) maxD = d;
+    withDist.push({ p, d });
+  }
+
+  const span = maxD - minD;
+  if (!Number.isFinite(span) || span < 0.02) return [];
+
+  const binCount = Math.min(22, Math.max(4, Math.floor(span / 0.025)));
+  const sums = Array.from({ length: binCount }, () => new THREE.Vector3());
+  const counts = new Array(binCount).fill(0);
+
+  for (const item of withDist) {
+    const idx = Math.min(binCount - 1, Math.max(0, Math.floor(((item.d - minD) / span) * binCount)));
+    sums[idx].add(item.p);
+    counts[idx]++;
+  }
+
+  const centers = [];
+  for (let i = 0; i < binCount; i++) {
+    if (counts[i] > 0) {
+      const c = sums[i].divideScalar(counts[i]);
+      if (isFiniteVec3(c)) centers.push(c);
+    }
+  }
+  if (centers.length < 2) return [];
+
+  const paths = [];
+  let current = [centers[0]];
+  for (let i = 1; i < centers.length; i++) {
+    if (centers[i].distanceTo(centers[i - 1]) <= maxStep) {
+      current.push(centers[i]);
+    } else {
+      if (current.length >= 2) paths.push(current);
+      current = [centers[i]];
+    }
+  }
+  if (current.length >= 2) paths.push(current);
+  return paths;
+}
+
+function applyBloodVisualState(active) {
+  savedVesselMats.forEach((orig, mat) => {
+    if (active) {
+      mat.transparent = true;
+      mat.opacity = orig.isHeart ? 0.42 : 0.28;
+      mat.depthWrite = false;
+    } else {
+      mat.transparent = orig.transparent;
+      mat.opacity = orig.opacity;
+      mat.depthWrite = orig.depthWrite;
+    }
+    mat.needsUpdate = true;
+  });
+
+  if (bloodPoints) {
+    bloodPoints.visible = active;
+  }
+}
+
+function initBloodFlowSystem() {
+  if (bloodSystemReady || typeof cardioGroup === 'undefined' || !cardioGroup || cardioGroup.children.length === 0) {
+    return;
+  }
+
+  if (typeof anatomyRoot !== 'undefined' && anatomyRoot) {
+    anatomyRoot.updateMatrixWorld(true);
+  }
+  cardioGroup.updateMatrixWorld(true);
+
+  const cardioBox = new THREE.Box3().setFromObject(cardioGroup);
+  if (cardioBox.isEmpty() || !isFiniteVec3(cardioBox.min) || !isFiniteVec3(cardioBox.max)) {
+    return; // Model henüz tam yüklenmedi, sonraki karede tekrar dene
+  }
+
+  const cardioSize = cardioBox.getSize(new THREE.Vector3());
+  const cardioCenter = cardioBox.getCenter(new THREE.Vector3());
+  if (!isFiniteVec3(cardioSize) || cardioSize.y < 0.05) return;
+
+  const cardioInv = cardioGroup.matrixWorld.clone().invert();
+  const bodyScale = Math.max(cardioSize.y, 0.5);
+
+  const heartBoxWorld = new THREE.Box3();
+  let foundHeart = false;
+  const cardioMeshes = [];
+
+  cardioGroup.traverse((obj) => {
+    if (!obj.isMesh || !obj.geometry || !obj.geometry.attributes?.position) return;
+    if (obj.geometry.attributes.position.count < 3) return;
+
+    const role = classifyCardioMesh(obj);
+    cardioMeshes.push({ mesh: obj, role });
+
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    mats.forEach((mat) => {
+      if (mat && !savedVesselMats.has(mat)) {
+        savedVesselMats.set(mat, {
+          transparent: mat.transparent,
+          opacity: mat.opacity,
+          depthWrite: mat.depthWrite,
+          isHeart: role === 'heart'
+        });
+      }
+    });
+
+    if (role === 'heart') {
+      heartBoxWorld.expandByObject(obj);
+      foundHeart = true;
+    }
+  });
+
+  if (cardioMeshes.length === 0) return;
+
+  const heartWorld = (foundHeart && !heartBoxWorld.isEmpty() && isFiniteVec3(heartBoxWorld.min))
+    ? heartBoxWorld.getCenter(new THREE.Vector3())
+    : new THREE.Vector3(
+        cardioCenter.x + cardioSize.x * 0.04,
+        cardioBox.min.y + cardioSize.y * 0.72,
+        cardioCenter.z
+      );
+
+  const heartLocal = heartWorld.clone().applyMatrix4(cardioInv);
+  if (!isFiniteVec3(heartLocal)) return;
+
+  const heartRadius = (foundHeart && !heartBoxWorld.isEmpty())
+    ? Math.max(heartBoxWorld.getSize(new THREE.Vector3()).length() * 0.24, bodyScale * 0.03)
+    : bodyScale * 0.04;
+
+  const arteryPaths = [];
+  const veinPaths = [];
+  const heartAnchors = [];
+  const maxStep = bodyScale * 0.14;
+  const meshToCardio = new THREE.Matrix4();
+
+  for (const { mesh, role } of cardioMeshes) {
+    meshToCardio.multiplyMatrices(cardioInv, mesh.matrixWorld);
+    const posAttr = mesh.geometry.attributes.position;
+    const totalVerts = posAttr.count;
+    const stride = Math.max(1, Math.floor(totalVerts / 180));
+    const sampled = [];
+
+    for (let i = 0; i < totalVerts; i += stride) {
+      const v = new THREE.Vector3().fromBufferAttribute(posAttr, i).applyMatrix4(meshToCardio);
+      if (isFiniteVec3(v)) sampled.push(v);
+    }
+
+    if (sampled.length < 4) continue;
+
+    if (role === 'heart') {
+      for (let i = 0; i < sampled.length; i += Math.max(1, Math.floor(sampled.length / 25))) {
+        heartAnchors.push(sampled[i]);
+      }
+      continue;
+    }
+
+    let minX = Infinity, maxX = -Infinity;
+    for (const p of sampled) {
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+    }
+
+    const groups = (minX < heartLocal.x - bodyScale * 0.05 && maxX > heartLocal.x + bodyScale * 0.05)
+      ? [
+          sampled.filter((p) => p.x < heartLocal.x),
+          sampled.filter((p) => p.x >= heartLocal.x)
+        ]
+      : [sampled];
+
+    for (const grp of groups) {
+      const paths = buildVesselPaths(grp, heartLocal, maxStep);
+      for (const path of paths) {
+        let len = 0;
+        for (let i = 1; i < path.length; i++) len += path[i].distanceTo(path[i - 1]);
+        if (!Number.isFinite(len) || len < bodyScale * 0.02) continue;
+
+        const entry = { points: path, length: len };
+        if (role === 'vein') veinPaths.push(entry);
+        else arteryPaths.push(entry);
+      }
+    }
+  }
+
+  bloodParticles = [];
+
+  function spawnPathParticles(paths, type, maxCount) {
+    if (paths.length === 0) return;
+    const totalLen = paths.reduce((acc, p) => acc + p.length, 0);
+    if (totalLen <= 0) return;
+    for (const pathObj of paths) {
+      const count = Math.max(2, Math.round((pathObj.length / totalLen) * maxCount));
+      for (let i = 0; i < count; i++) {
+        bloodParticles.push({
+          type,
+          path: pathObj.points,
+          t: Math.random(),
+          speedMul: 0.78 + Math.random() * 0.45,
+         jitter: new THREE.Vector3(
+  (Math.random() - 0.5) * bodyScale * 0.0015,
+  (Math.random() - 0.5) * bodyScale * 0.0015,
+  (Math.random() - 0.5) * bodyScale * 0.0015
+)
+
+        });
+      }
+    }
+  }
+
+  spawnPathParticles(arteryPaths, 'artery', 1600);
+  spawnPathParticles(veinPaths, 'vein', 1400);
+
+  for (let i = 0; i < 360; i++) {
+    const randDir = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5);
+    if (randDir.lengthSq() < 0.0001) randDir.set(1, 0, 0);
+    randDir.normalize();
+
+    const anchor = heartAnchors.length > 0
+      ? heartAnchors[Math.floor(Math.random() * heartAnchors.length)].clone().lerp(heartLocal, 0.35)
+      : heartLocal.clone().add(randDir.multiplyScalar(Math.random() * heartRadius));
+
+    if (!isFiniteVec3(anchor)) continue;
+
+    bloodParticles.push({
+      type: 'heart',
+      basePos: anchor,
+      heartCenter: heartLocal.clone(),
+      phaseOffset: Math.random(),
+      isOxygenated: Math.random() > 0.35,
+      orbitRadius: heartRadius * (0.15 + Math.random() * 0.4)
+    });
+  }
+
+  const count = bloodParticles.length;
+  if (count === 0) return;
+
+  bloodPositions = new Float32Array(count * 3);
+  bloodColors = new Float32Array(count * 3);
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(bloodPositions, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(bloodColors, 3));
+
+  const mat = new THREE.PointsMaterial({
+  size: Math.max(bodyScale * 0.0075, 0.009),
+  map: createBloodGlowTexture(),
+  vertexColors: true,
+  transparent: true,
+  opacity: 0.78,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false,
+  sizeAttenuation: true
+});
+
+  bloodPoints = new THREE.Points(geo, mat);
+  bloodPoints.name = 'blood-flow-particles';
+  bloodPoints.raycast = () => {};
+  bloodPoints.frustumCulled = false;
+  bloodPoints.visible = isBloodFlowActive;
+  cardioGroup.add(bloodPoints);
+
+  bloodSystemReady = true;
+  console.log(`🩸 Kan akışı hazır: ${count} partikül (${arteryPaths.length} atardamar, ${veinPaths.length} toplardamar yolu)`);
+  if (isBloodFlowActive) applyBloodVisualState(true);
+}
+
+function getBloodActivityProfile() {
+  const modeRun = document.getElementById('mode-run');
+  const modeWalk = document.getElementById('mode-walk');
+
+  if (modeRun && modeRun.classList.contains('active')) {
+    return { bps: 155 / 60, speed: 0.78, pulsePower: 1.0 };
+  }
+  if (modeWalk && modeWalk.classList.contains('active')) {
+    return { bps: 105 / 60, speed: 0.46, pulsePower: 0.7 };
+  }
+  return { bps: 68 / 60, speed: 0.24, pulsePower: 0.42 };
+}
+
+if (btnBloodFlow) {
+  btnBloodFlow.addEventListener('click', () => {
+    isBloodFlowActive = !isBloodFlowActive;
+    btnBloodFlow.classList.toggle('active', isBloodFlowActive);
+    btnBloodFlow.innerText = isBloodFlowActive ? '🩸 Kan Akışı: Açık' : '🩸 Kan Akışı: Kapalı';
+
+    if (!bloodSystemReady) initBloodFlowSystem();
+
+    if (isBloodFlowActive && typeof cardioGroup !== 'undefined' && cardioGroup) {
+      cardioGroup.visible = true;
+      const layerCardioBtn = document.getElementById('layer-cardio');
+      if (layerCardioBtn) layerCardioBtn.classList.add('active');
+    }
+
+    applyBloodVisualState(isBloodFlowActive);
+  });
+}
+
+const _tmpBloodVec = new THREE.Vector3();
+
+(function tickBloodFlow(now) {
+  requestAnimationFrame(tickBloodFlow);
+
+  const dt = Math.min(Math.max((now - lastBloodTick) / 1000, 0), 0.1);
+  lastBloodTick = now;
+
+  if (!bloodSystemReady) {
+    initBloodFlowSystem();
+    return;
+  }
+
+  if (!bloodPoints) return;
+
+  const inspectHidesBlood =
+    typeof isInspectMode !== 'undefined' &&
+    isInspectMode &&
+    typeof inspectCandidate !== 'undefined' &&
+    inspectCandidate &&
+    typeof isTargetOrChild === 'function' &&
+    !isTargetOrChild(inspectCandidate, cardioGroup);
+
+  bloodPoints.visible = isBloodFlowActive && cardioGroup.visible && !inspectHidesBlood;
+  if (!bloodPoints.visible) return;
+
+  const firstMat = savedVesselMats.keys().next().value;
+  if (firstMat && firstMat.clippingPlanes) {
+    bloodPoints.material.clippingPlanes = firstMat.clippingPlanes;
+  }
+
+  const btnAnimEl = document.getElementById('btn-anim');
+  const animRunning = !btnAnimEl || btnAnimEl.classList.contains('active');
+  if (!animRunning) return;
+
+  const target = getBloodActivityProfile();
+  const lerpK = Math.min(dt * 4.0, 1.0);
+  smoothBps += (target.bps - smoothBps) * lerpK;
+  smoothSpeed += (target.speed - smoothSpeed) * lerpK;
+  bloodBeatPhase += dt * smoothBps;
+
+  const beatFrac = bloodBeatPhase % 1;
+  const systolicSurge = Math.pow(Math.max(0, 1 - beatFrac), 3.0);
+  const arteryStep = dt * smoothSpeed * (0.35 + 2.4 * systolicSurge);
+  const veinStep = dt * smoothSpeed * 0.65;
+
+  for (let i = 0; i < bloodParticles.length; i++) {
+    const p = bloodParticles[i];
+    const i3 = i * 3;
+
+    if (p.type === 'heart') {
+      const ang = (bloodBeatPhase * 2.2 + p.phaseOffset) * Math.PI * 2;
+      const pumpExpand = 0.78 + 0.42 * systolicSurge;
+      _tmpBloodVec.copy(p.basePos).sub(p.heartCenter).multiplyScalar(pumpExpand).add(p.heartCenter);
+      _tmpBloodVec.x += Math.cos(ang) * p.orbitRadius * 0.35;
+      _tmpBloodVec.y += Math.sin(ang) * p.orbitRadius * 0.35 + systolicSurge * 0.012;
+      _tmpBloodVec.z += Math.sin(ang * 0.7) * p.orbitRadius * 0.35;
+
+      bloodPositions[i3] = _tmpBloodVec.x;
+      bloodPositions[i3 + 1] = _tmpBloodVec.y;
+      bloodPositions[i3 + 2] = _tmpBloodVec.z;
+
+      const glow = 0.65 + 0.35 * systolicSurge;
+      if (p.isOxygenated) {
+        bloodColors[i3] = 1.0;
+        bloodColors[i3 + 1] = 0.18 + 0.45 * systolicSurge;
+        bloodColors[i3 + 2] = 0.12;
+      } else {
+        bloodColors[i3] = 0.12 * glow;
+        bloodColors[i3 + 1] = 0.72 * glow;
+        bloodColors[i3 + 2] = 1.0;
+      }
+      continue;
+    }
+
+    if (p.type === 'artery') {
+      p.t = (p.t + arteryStep * p.speedMul) % 1;
+    } else {
+      p.t = p.t - veinStep * p.speedMul;
+      if (p.t < 0) p.t += 1;
+    }
+
+    const segMax = p.path.length - 1;
+    const scaled = p.t * segMax;
+    const idx = Math.min(segMax - 1, Math.max(0, Math.floor(scaled)));
+    const localT = scaled - idx;
+
+    _tmpBloodVec.lerpVectors(p.path[idx], p.path[idx + 1], localT).add(p.jitter);
+    bloodPositions[i3] = _tmpBloodVec.x;
+    bloodPositions[i3 + 1] = _tmpBloodVec.y;
+    bloodPositions[i3 + 2] = _tmpBloodVec.z;
+
+    if (p.type === 'artery') {
+  const pulse = 0.5 + 0.5 * Math.pow(Math.max(0, Math.sin((bloodBeatPhase - p.t * 1.5) * Math.PI * 2)), 2);
+  bloodColors[i3] = 0.95;
+  bloodColors[i3 + 1] = 0.06 + 0.22 * pulse * target.pulsePower;
+  bloodColors[i3 + 2] = 0.04;
+} else {
+  bloodColors[i3] = 0.04;
+  bloodColors[i3 + 1] = 0.52;
+  bloodColors[i3 + 2] = 0.95;
+}
+
+  }
+
+  bloodPoints.geometry.attributes.position.needsUpdate = true;
+  bloodPoints.geometry.attributes.color.needsUpdate = true;
+})(performance.now());
+
 
 // 14. ANA DÖNGÜ
 function animate() {
