@@ -10,7 +10,7 @@ import { getOrganInfo } from './organsData.js';
 
 // 1. SAHNE, KAMERA VE RENDERER
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x0f172a);
+scene.background = null;
 
 const defaultCamPos = new THREE.Vector3(0, 1.2, 4.5);
 const defaultTarget = new THREE.Vector3(0, 0, 0);
@@ -18,9 +18,11 @@ const defaultTarget = new THREE.Vector3(0, 0, 0);
 const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.05, 1000);
 camera.position.copy(defaultCamPos);
 
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setClearColor(0x000000, 0);
 renderer.setSize(window.innerWidth, window.innerHeight);
 document.body.appendChild(renderer.domElement);
+
 
 renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
 
@@ -1608,6 +1610,149 @@ function updateAnimations() {
     anatomyRoot.rotation.x = isRun ? 0.11 : 0.03;
   }
 }
+// 13.5. TEMA VE CANLI 3D PARILTI MOTORU
+function createSparkleTexture(withCross = false) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+
+  const grad = ctx.createRadialGradient(32, 32, 0, 32, 32, 30);
+  grad.addColorStop(0, 'rgba(255, 255, 255, 1)');
+  grad.addColorStop(0.22, 'rgba(235, 248, 255, 0.9)');
+  grad.addColorStop(0.55, 'rgba(147, 197, 253, 0.25)');
+  grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 64, 64);
+
+  if (withCross) {
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(32, 6);
+    ctx.lineTo(32, 58);
+    ctx.moveTo(6, 32);
+    ctx.lineTo(58, 32);
+    ctx.stroke();
+  }
+
+  return new THREE.CanvasTexture(canvas);
+}
+
+function createSparkleLayer({ count, minR, maxR, size, withCross, palette }) {
+  const positions = new Float32Array(count * 3);
+  const colors = new Float32Array(count * 3);
+  const color = new THREE.Color();
+
+  for (let i = 0; i < count; i++) {
+    const r = minR + Math.random() * (maxR - minR);
+    const theta = Math.random() * Math.PI * 2;
+    const phi = Math.acos(2 * Math.random() - 1);
+
+    positions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+    positions[i * 3 + 1] = r * Math.sin(phi) * Math.sin(theta);
+    positions[i * 3 + 2] = r * Math.cos(phi);
+
+    color.setHex(palette[Math.floor(Math.random() * palette.length)]);
+    const brightness = 0.55 + Math.random() * 0.45;
+    colors[i * 3] = color.r * brightness;
+    colors[i * 3 + 1] = color.g * brightness;
+    colors[i * 3 + 2] = color.b * brightness;
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+  const mat = new THREE.PointsMaterial({
+    size,
+    map: createSparkleTexture(withCross),
+    vertexColors: true,
+    transparent: true,
+    opacity: 0.85,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    sizeAttenuation: true
+  });
+
+  return new THREE.Points(geo, mat);
+}
+
+const sparkleGroup = new THREE.Group();
+const sparklePalette = [0xffffff, 0xe0f2fe, 0xbae6fd, 0xfef3c7, 0xf8fafc];
+
+const sparkleDust = createSparkleLayer({
+  count: 3600, minR: 7, maxR: 26, size: 0.065, withCross: false, palette: sparklePalette
+});
+const sparkleGlintA = createSparkleLayer({
+  count: 450, minR: 8, maxR: 24, size: 0.16, withCross: true, palette: sparklePalette
+});
+const sparkleGlintB = createSparkleLayer({
+  count: 450, minR: 8, maxR: 24, size: 0.13, withCross: true, palette: sparklePalette
+});
+
+
+sparkleGroup.add(sparkleDust, sparkleGlintA, sparkleGlintB);
+scene.add(sparkleGroup);
+
+const themeButtons = {
+  sparkle: document.getElementById('theme-sparkle'),
+  navy: document.getElementById('theme-navy'),
+  cyber: document.getElementById('theme-cyber'),
+  clinic: document.getElementById('theme-clinic')
+};
+
+function applyTheme(themeKey) {
+  document.body.classList.remove('theme-sparkle', 'theme-navy', 'theme-cyber', 'theme-clinic');
+  document.body.classList.add(`theme-${themeKey}`);
+
+  Object.entries(themeButtons).forEach(([key, btn]) => {
+    if (btn) btn.classList.toggle('active', key === themeKey);
+  });
+
+  if (themeKey === 'sparkle') {
+    sparkleGroup.visible = true;
+    sparkleDust.material.color.setHex(0xffffff);
+    sparkleGlintA.material.color.setHex(0xe0f2fe);
+    sparkleGlintB.material.color.setHex(0xfef9c3);
+    rimLight.color.setHex(0xbae6fd);
+    rimLight.intensity = 1.25;
+  } else if (themeKey === 'cyber') {
+    sparkleGroup.visible = true;
+    sparkleDust.material.color.setHex(0x818cf8);
+    sparkleGlintA.material.color.setHex(0x22d3ee);
+    sparkleGlintB.material.color.setHex(0xe879f9);
+    rimLight.color.setHex(0xc084fc);
+    rimLight.intensity = 1.45;
+  } else if (themeKey === 'clinic') {
+    sparkleGroup.visible = false;
+    rimLight.color.setHex(0x64748b);
+    rimLight.intensity = 0.7;
+  } else {
+    sparkleGroup.visible = false;
+    rimLight.color.setHex(0x93c5fd);
+    rimLight.intensity = 0.9;
+  }
+
+  localStorage.setItem('atlas-theme', themeKey);
+}
+
+Object.entries(themeButtons).forEach(([key, btn]) => {
+  if (btn) btn.addEventListener('click', () => applyTheme(key));
+});
+
+applyTheme(localStorage.getItem('atlas-theme') || 'sparkle');
+
+function updateThemeEffects() {
+  if (!sparkleGroup.visible) return;
+  const t = performance.now() * 0.001;
+  sparkleGroup.rotation.y += 0.00035;
+  sparkleGroup.rotation.x = Math.sin(t * 0.08) * 0.06;
+
+  sparkleDust.material.opacity = 0.74 + Math.sin(t * 1.2) * 0.12;
+  sparkleGlintA.material.opacity = 0.52 + Math.sin(t * 2.5) * 0.44;
+  sparkleGlintB.material.opacity = 0.52 + Math.cos(t * 3.1 + 1.2) * 0.44;
+}
 
 // 14. ANA DÖNGÜ
 function animate() {
@@ -1625,6 +1770,8 @@ function animate() {
   }
 
   updateAnimations();
+    updateThemeEffects();
+
   controls.update();
   renderer.render(scene, camera);
 }

@@ -23,6 +23,73 @@
       }
       .search-item:hover { background: #1e293b; }
       .search-item:last-child { border-bottom: none; }
+      /* TEMA ARKA PLANLARI */
+html, body {
+  transition: background 0.35s ease;
+}
+
+canvas {
+  background: transparent !important;
+}
+
+body.theme-sparkle {
+  background: radial-gradient(circle at 50% 45%, #0a0c12 0%, #030306 42%, #000000 100%) !important;
+}
+
+body.theme-navy {
+  background: #0f172a !important;
+}
+
+body.theme-cyber {
+  background: radial-gradient(circle at 50% 45%, #200a3f 0%, #090314 48%, #020008 100%) !important;
+}
+
+body.theme-clinic {
+  background: radial-gradient(circle at 50% 45%, #f8fafc 0%, #e2e8f0 58%, #cbd5e1 100%) !important;
+}
+
+/* TEMA SEÇİCİ BUTONLARI */
+.theme-section {
+  margin: 10px 0;
+}
+
+.theme-label {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: #94a3b8;
+  margin-bottom: 6px;
+  text-align: left;
+}
+
+.theme-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.theme-btn {
+  padding: 7px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(15, 23, 42, 0.72);
+  color: #e2e8f0;
+  font-size: 12px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.theme-btn:hover {
+  border-color: #38bdf8;
+  background: rgba(30, 41, 59, 0.9);
+}
+
+.theme-btn.active {
+  background: #0284c7;
+  border-color: #38bdf8;
+  color: #ffffff;
+  font-weight: 600;
+}
+
     </style>
   </head>
   <body style="margin: 0; overflow: hidden; background: #0f172a; font-family: sans-serif;">
@@ -73,6 +140,16 @@
 
       <div id="physio-stats" style="font-size: 11px; color: #38bdf8; text-align: center; margin: 6px 0 10px; padding: 5px; background: rgba(15,23,42,0.6); border-radius: 6px; border: 1px solid rgba(56,189,248,0.2);">
       ❤️ 69 BPM • 🫁 14/dk
+      <div class="theme-section">
+  <div class="theme-label">TEMA</div>
+  <div class="theme-grid">
+    <button id="theme-sparkle" class="theme-btn active">✨ Siyah</button>
+    <button id="theme-navy" class="theme-btn">🌌 Lacivert</button>
+    <button id="theme-cyber" class="theme-btn">🔮 Siber</button>
+    <button id="theme-clinic" class="theme-btn">☀️ Klinik</button>
+  </div>
+</div>
+
       
 
       </div>
