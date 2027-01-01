@@ -2254,7 +2254,8 @@ function buildVesselPaths(points, heartLocal, maxStep) {
   }
 
   const span = maxD - minD;
-  if (!Number.isFinite(span) || span < 0.02) return [];
+  if (!Number.isFinite(span) || span < 0.004) return [];
+
 
   const binCount = Math.min(22, Math.max(4, Math.floor(span / 0.025)));
   const sums = Array.from({ length: binCount }, () => new THREE.Vector3());
@@ -2421,7 +2422,8 @@ function initBloodFlowSystem() {
       for (const path of paths) {
         let len = 0;
         for (let i = 1; i < path.length; i++) len += path[i].distanceTo(path[i - 1]);
-        if (!Number.isFinite(len) || len < bodyScale * 0.02) continue;
+        if (!Number.isFinite(len) || len < bodyScale * 0.004) continue;
+
 
         const entry = { points: path, length: len };
         if (role === 'vein') veinPaths.push(entry);
@@ -2437,7 +2439,8 @@ function initBloodFlowSystem() {
     const totalLen = paths.reduce((acc, p) => acc + p.length, 0);
     if (totalLen <= 0) return;
     for (const pathObj of paths) {
-      const count = Math.max(2, Math.round((pathObj.length / totalLen) * maxCount));
+      const count = Math.max(4, Math.round((pathObj.length / totalLen) * maxCount));
+
       for (let i = 0; i < count; i++) {
         bloodParticles.push({
           type,
@@ -2455,8 +2458,9 @@ function initBloodFlowSystem() {
     }
   }
 
-  spawnPathParticles(arteryPaths, 'artery', 1600);
-  spawnPathParticles(veinPaths, 'vein', 1400);
+  spawnPathParticles(arteryPaths, 'artery', 2800);
+spawnPathParticles(veinPaths, 'vein', 2400);
+
 
   for (let i = 0; i < 360; i++) {
     const randDir = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5);
