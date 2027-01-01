@@ -260,6 +260,134 @@ body.theme-clinic {
 @keyframes atlasCounterSpin {
   to { transform: rotate(-360deg); }
 }
+/* MOBİL UYUMLULUK VE DOKUNMATİK AYARLARI */
+canvas {
+  display: block;
+  touch-action: none;
+}
+
+#mobile-menu-btn,
+#mobile-backdrop,
+#btn-info-toggle {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  #mobile-menu-btn {
+    display: flex;
+    position: fixed;
+    top: 12px;
+    left: 12px;
+    z-index: 120;
+    width: 44px;
+    height: 44px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 12px;
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    background: rgba(15, 23, 42, 0.88);
+    color: #f8fafc;
+    font-size: 20px;
+    cursor: pointer;
+    backdrop-filter: blur(10px);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+  }
+
+  #mobile-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+    background: rgba(2, 6, 23, 0.55);
+    backdrop-filter: blur(2px);
+  }
+
+  #mobile-backdrop.open {
+    display: block;
+  }
+
+  /* Arama çubuğu: menü butonunun sağında tam genişlik */
+  #search-container {
+    position: fixed !important;
+    top: 12px !important;
+    left: 64px !important;
+    right: 12px !important;
+    width: auto !important;
+    transform: none !important;
+    z-index: 40 !important;
+  }
+
+  #search-container input {
+    width: 100% !important;
+    height: 44px !important;
+    box-sizing: border-box !important;
+    font-size: 15px !important;
+  }
+
+  /* Sol panel: açılır-kapanır yan çekmece */
+  #control-panel {
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
+    bottom: 0 !important;
+    width: 265px !important;
+    max-width: 82vw !important;
+    height: 100dvh !important;
+    max-height: 100dvh !important;
+    border-radius: 0 16px 16px 0 !important;
+    padding: 68px 14px 24px 14px !important;
+    z-index: 100 !important;
+    box-sizing: border-box !important;
+    transform: translateX(-115%);
+    transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  #control-panel.mobile-open {
+    transform: translateX(0);
+  }
+
+  /* Sağ bilgi kartı: ekranın altında kaydırılabilir kart */
+  .mobile-info-card {
+    position: fixed !important;
+    top: auto !important;
+    left: 12px !important;
+    right: 12px !important;
+    bottom: 12px !important;
+    width: auto !important;
+    max-height: 28dvh !important;
+    overflow-y: auto !important;
+    z-index: 40 !important;
+    padding: 12px 42px 12px 14px !important;
+    box-sizing: border-box !important;
+    transition: max-height 0.25s ease;
+  }
+
+  .mobile-info-card.collapsed {
+    max-height: 46px !important;
+    overflow: hidden !important;
+  }
+
+  #btn-info-toggle {
+    display: inline-flex;
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    width: 28px;
+    height: 28px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 8px;
+    border: 1px solid rgba(148, 163, 184, 0.3);
+    background: rgba(15, 23, 42, 0.9);
+    color: #e2e8f0;
+    font-size: 14px;
+    cursor: pointer;
+  }
+
+  .loader-card {
+    width: calc(100vw - 40px);
+    max-width: 310px;
+  }
+}
 
     </style>
   </head>
@@ -279,6 +407,10 @@ body.theme-clinic {
       <div id="loader-percent" class="loader-percent">%0</div>
     </div>
   </div>
+
+    <!-- MOBİL MENÜ BUTONU VE ARKA PLAN PERDESİ -->
+  <button id="mobile-menu-btn" aria-label="Menüyü Aç">☰</button>
+  <div id="mobile-backdrop"></div>
 
     <!-- Üst Orta: Arama Çubuğu -->
     <div id="search-container" style="
@@ -368,13 +500,15 @@ body.theme-clinic {
     </div>
 
     <!-- Sağ üst: Bilgi Kartı -->
-    <div id="info-panel" style="
-      position: absolute; top: 20px; right: 20px; width: 290px;
-      background: rgba(15, 23, 42, 0.85); color: #f8fafc;
-      padding: 20px; border-radius: 12px; border: 1px solid #334155;
-      backdrop-filter: blur(8px);
-    ">
-      <h2 id="part-title" style="margin: 0 0 4px 0; font-size: 18px; color: #38bdf8;">Bir Parçaya Tıkla</h2>
+      <div id="info-panel" class="mobile-info-card" style="
+    position: absolute; top: 20px; right: 20px; width: 290px;
+    background: rgba(15, 23, 42, 0.85); color: #f8fafc;
+    padding: 20px; border-radius: 12px; border: 1px solid #334155;
+    backdrop-filter: blur(8px);
+  ">
+    <button id="btn-info-toggle" aria-label="Kartı küçült/büyüt">▾</button>
+    <h2 id="part-title" style="margin: 0 0 4px 0; font-size: 18px; color: #38bdf8;">Bir Parçaya Tıkla</h2>
+
       <p id="part-latin" style="margin: 0 0 8px 0; font-size: 13px; color: #94a3b8; font-style: italic;">Etkileşimli 3D Atlas</p>
       <div id="part-colloquial" style="
         display: none; margin-bottom: 12px; padding: 5px 10px;

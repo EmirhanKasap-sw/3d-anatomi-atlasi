@@ -21,6 +21,8 @@ camera.position.copy(defaultCamPos);
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setClearColor(0x000000, 0);
 renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
 renderer.localClippingEnabled = true;
 document.body.appendChild(renderer.domElement);
 
@@ -1947,6 +1949,61 @@ if (btnClipFlip) {
     updateClipPlane();
   });
 }
+// 13.7. MOBİL ARAYÜZ VE KAMERA AYARLARI
+const mobileMenuBtn = document.getElementById('mobile-menu-btn');
+const mobileBackdrop = document.getElementById('mobile-backdrop');
+const controlPanelEl = document.getElementById('control-panel');
+const infoCardEl = document.querySelector('.mobile-info-card');
+const infoToggleBtn = document.getElementById('btn-info-toggle');
+
+function setMobileMenu(open) {
+  if (!controlPanelEl || !mobileMenuBtn || !mobileBackdrop) return;
+  controlPanelEl.classList.toggle('mobile-open', open);
+  mobileBackdrop.classList.toggle('open', open);
+  mobileMenuBtn.innerText = open ? '✕' : '☰';
+}
+
+if (mobileMenuBtn) {
+  mobileMenuBtn.addEventListener('click', () => {
+    const isOpen = controlPanelEl?.classList.contains('mobile-open');
+    setMobileMenu(!isOpen);
+  });
+}
+
+if (mobileBackdrop) {
+  mobileBackdrop.addEventListener('click', () => setMobileMenu(false));
+}
+
+if (infoToggleBtn && infoCardEl) {
+  infoToggleBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const collapsed = infoCardEl.classList.toggle('collapsed');
+    infoToggleBtn.innerText = collapsed ? '▴' : '▾';
+  });
+
+  // Kart küçültülmüşken üstüne dokunulursa tekrar aç
+  infoCardEl.addEventListener('click', () => {
+    if (infoCardEl.classList.contains('collapsed')) {
+      infoCardEl.classList.remove('collapsed');
+      infoToggleBtn.innerText = '▾';
+    }
+  });
+}
+
+// Dikey telefon ekranında tüm vücudun rahat sığması için başlangıç kamerasını ayarla
+function adjustCameraForViewport() {
+  if (window.innerWidth <= 768) {
+    defaultCamPos.set(0, 0.9, 5.5);
+  } else {
+    defaultCamPos.set(0, 1.2, 4.5);
+  }
+}
+
+adjustCameraForViewport();
+if (window.innerWidth <= 768) {
+  camera.position.copy(defaultCamPos);
+}
+window.addEventListener('resize', adjustCameraForViewport);
 
 // 14. ANA DÖNGÜ
 function animate() {
