@@ -7,6 +7,8 @@ import { getMuscleInfo } from './muscleData.js';
 import { getCardioInfo } from './cardiovascularData.js';
 import { getNervousInfo } from './nervousData.js';
 import { getOrganInfo } from './organsData.js';
+import { getInspectDetails } from './inspectDetailsData.js';
+
 
 // 1. SAHNE, KAMERA VE RENDERER
 const scene = new THREE.Scene();
@@ -2656,6 +2658,772 @@ const _tmpBloodVec = new THREE.Vector3();
   bloodPoints.geometry.attributes.color.needsUpdate = true;
 })(performance.now());
 
+// 13.10. ÖZEL İNCELE STÜDYO BARI (KATMAN SENKRONLU KOMŞULAR + AÇILAR + 360° DÖNÜŞ)
+const inspectStudioBar = document.getElementById('inspect-studio-bar');
+const btnStudioNeighbors = document.getElementById('btn-studio-neighbors');
+const btnStudioSpin = document.getElementById('btn-studio-spin');
+const studioViewBtns = document.querySelectorAll('.studio-view-btn');
+
+let studioWasInspecting = false;
+let studioCurrentTarget = null;
+let isNeighborsActive = false;
+let isTurntableActive = false;
+let sideViewFlip = 1;
+let lastStudioLayerMask = '';
+
+const savedNeighborMaterials = new Map(); // mesh -> orijinal materyal(ler)
+const shownByNeighbors = new Set();       // komşu olarak geçici açılan mesh/düğümler
+const temporarilyHiddenByNeighbors = new Set(); // yeni açılan katmanda gizlenen komşu dışı mesh'ler
+
+let studioCamAnim = null;
+
+function getStudioInspectTarget() {
+  if (typeof inspectCandidate !== 'undefined' && inspectCandidate) return inspectCandidate;
+  if (typeof selectedPart !== 'undefined' && selectedPart) return selectedPart;
+  return null;
+}
+
+function getStudioLayerEntries() {
+  return [
+    { id: 'layer-skeleton', group: typeof skeletonGroup !== 'undefined' ? skeletonGroup : null },
+    { id: 'layer-muscle', group: typeof muscleGroup !== 'undefined' ? muscleGroup : null },
+    { id: 'layer-cardio', group: typeof cardioGroup !== 'undefined' ? cardioGroup : null },
+    { id: 'layer-nervous', group: typeof nervousGroup !== 'undefined' ? nervousGroup : null },
+    { id: 'layer-organs', group: typeof organsGroup !== 'undefined' ? organsGroup : null }
+  ].filter((l) => l.group);
+}
+
+function isLayerBtnActive(id) {
+  const btn = document.getElementById(id);
+  return btn ? btn.classList.contains('active') : true;
+}
+
+function getLayerActiveMask() {
+  return getStudioLayerEntries()
+    .map((l) => (isLayerBtnActive(l.id) ? '1' : '0'))
+    .join('');
+}
+
+function isDescendantOf(node, ancestor) {
+  let curr = node;
+  while (curr) {
+    if (curr === ancestor) return true;
+    curr = curr.parent;
+  }
+  return false;
+}
+
+function getOwningLayerEntry(obj) {
+  for (const entry of getStudioLayerEntries()) {
+    if (isDescendantOf(obj, entry.group)) return entry;
+  }
+  return null;
+}
+
+function isTopLevelLayerGroup(obj) {
+  return getStudioLayerEntries().some((entry) => entry.group === obj);
+}
+
+function cloneAsGhostMaterial(mat) {
+  if (!mat || typeof mat.clone !== 'function') return mat;
+  const ghost = mat.clone();
+  ghost.transparent = true;
+  ghost.opacity = 0.24;
+  ghost.depthWrite = false;
+  if ('emissive' in ghost && ghost.emissive) {
+    ghost.emissive.setHex(0x000000);
+  }
+  ghost.needsUpdate = true;
+  return ghost;
+}
+
+function disposeMaterialOrArray(mat) {
+  if (!mat) return;
+  if (Array.isArray(mat)) {
+    mat.forEach((m) => m && typeof m.dispose === 'function' && m.dispose());
+  } else if (typeof mat.dispose === 'function') {
+    mat.dispose();
+  }
+}
+
+function clearNeighbors(keepInspectMode, keepToggleState = false) {
+  // 1. Hayalet materyalleri temizleyip orijinalleri geri tak
+  savedNeighborMaterials.forEach((origMat, mesh) => {
+    const currentMat = mesh.material;
+    mesh.material = origMat;
+    if (currentMat !== origMat) {
+      disposeMaterialOrArray(currentMat);
+    }
+  });
+  savedNeighborMaterials.clear();
+
+  const target = getStudioInspectTarget();
+
+  if (keepInspectMode) {
+    // Özel İnceleme içindeyken sadece komşu olarak açtığımız düğümleri geri gizle
+    shownByNeighbors.forEach((obj) => {
+      if (isTopLevelLayerGroup(obj)) return;
+      if (target && (isDescendantOf(obj, target) || isDescendantOf(target, obj))) return;
+      obj.visible = false;
+    });
+  } else {
+    // Özel İncelemeden çıkıldıysa geçici gizlediğimiz tüm mesh'leri geri aç
+    temporarilyHiddenByNeighbors.forEach((obj) => {
+      obj.visible = true;
+    });
+    temporarilyHiddenByNeighbors.clear();
+
+    // Katman gruplarını sol paneldeki aktif butonlara göre senkronla
+    getStudioLayerEntries().forEach((entry) => {
+      entry.group.visible = isLayerBtnActive(entry.id);
+    });
+  }
+
+  shownByNeighbors.clear();
+
+  if (!keepToggleState) {
+    isNeighborsActive = false;
+    if (btnStudioNeighbors) {
+      btnStudioNeighbors.classList.remove('active');
+      btnStudioNeighbors.innerText = '🧲 Komşular';
+    }
+  }
+}
+
+function showNeighborsForTarget(target) {
+  const root = (typeof anatomyRoot !== 'undefined' && anatomyRoot) ? anatomyRoot : scene;
+  if (!target || !root) return;
+
+  root.updateMatrixWorld(true);
+  const targetBox = new THREE.Box3().setFromObject(target);
+  if (targetBox.isEmpty()) return;
+
+  const targetSize = targetBox.getSize(new THREE.Vector3());
+  const targetCenter = targetBox.getCenter(new THREE.Vector3());
+  const diag = targetSize.length();
+
+  const margin = Math.min(Math.max(diag * 0.22, 0.035), 0.14);
+  const searchBox = targetBox.clone().expandByScalar(margin);
+
+  const candidates = [];
+  const tempBox = new THREE.Box3();
+  const tempCenter = new THREE.Vector3();
+
+  root.traverse((obj) => {
+    if (!obj.isMesh || !obj.geometry || obj.name === 'blood-flow-particles') return;
+    if (isDescendantOf(obj, target) || isDescendantOf(target, obj)) return;
+
+    // Kapalı katmanlardaki yapıları komşu olarak alma
+    const owner = getOwningLayerEntry(obj);
+    if (owner && !isLayerBtnActive(owner.id)) return;
+
+    if (!obj.geometry.boundingBox) obj.geometry.computeBoundingBox();
+    if (!obj.geometry.boundingBox) return;
+
+    tempBox.copy(obj.geometry.boundingBox).applyMatrix4(obj.matrixWorld);
+    if (!Number.isFinite(tempBox.min.x) || !Number.isFinite(tempBox.max.x)) return;
+
+    if (searchBox.intersectsBox(tempBox)) {
+      tempBox.getCenter(tempCenter);
+      candidates.push({
+        mesh: obj,
+        dist: tempCenter.distanceTo(targetCenter)
+      });
+    }
+  });
+
+  candidates.sort((a, b) => a.dist - b.dist);
+  const neighbors = candidates.slice(0, 32).map((c) => c.mesh);
+
+  const keepVisible = new Set();
+  const markAncestors = (node) => {
+    let curr = node;
+    while (curr && curr !== root) {
+      keepVisible.add(curr);
+      curr = curr.parent;
+    }
+  };
+
+  markAncestors(target);
+  target.traverse((c) => keepVisible.add(c));
+  neighbors.forEach((n) => markAncestors(n));
+
+  // Açık bir katmanda komşu olmayan ama görünür kalmış mesh varsa geçici gizle
+  root.traverse((obj) => {
+    if (!obj.isMesh || obj.name === 'blood-flow-particles') return;
+    if (keepVisible.has(obj)) return;
+    const owner = getOwningLayerEntry(obj);
+    if (owner && !isLayerBtnActive(owner.id)) return;
+    if (obj.visible) {
+      temporarilyHiddenByNeighbors.add(obj);
+      obj.visible = false;
+    }
+  });
+
+  // Komşu mesh'leri görünür yap ve yarı şeffaf hayalet materyal uygula
+  neighbors.forEach((mesh) => {
+    let curr = mesh;
+    while (curr && curr !== root) {
+      if (!curr.visible && !isTopLevelLayerGroup(curr)) {
+        shownByNeighbors.add(curr);
+        curr.visible = true;
+      }
+      curr = curr.parent;
+    }
+
+    const origMat = mesh.material;
+    savedNeighborMaterials.set(mesh, origMat);
+    mesh.material = Array.isArray(origMat)
+      ? origMat.map(cloneAsGhostMaterial)
+      : cloneAsGhostMaterial(origMat);
+  });
+
+  isNeighborsActive = true;
+  lastStudioLayerMask = getLayerActiveMask();
+
+  if (btnStudioNeighbors) {
+    btnStudioNeighbors.classList.add('active');
+    btnStudioNeighbors.innerText = `🧲 Komşular (${neighbors.length})`;
+  }
+}
+
+function refreshNeighbors() {
+  const target = getStudioInspectTarget();
+  if (!target || !isNeighborsActive) return;
+  clearNeighbors(true, true);
+  showNeighborsForTarget(target);
+}
+
+function setTurntable(enabled) {
+  isTurntableActive = enabled;
+  if (typeof controls !== 'undefined' && controls) {
+    controls.autoRotate = enabled;
+    controls.autoRotateSpeed = 1.0; // Sakin vitrin dönüş hızı (0.7–1.2 arası ayarlanabilir)
+  }
+  if (btnStudioSpin) {
+    btnStudioSpin.classList.toggle('active', enabled);
+    btnStudioSpin.innerText = enabled ? '⏸ Durdur' : '🔄 360°';
+  }
+}
+
+function focusStandardAngle(view) {
+  const target = getStudioInspectTarget();
+  if (!target || typeof camera === 'undefined' || typeof controls === 'undefined') return;
+
+  if (isTurntableActive) setTurntable(false);
+
+  target.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(target);
+  if (box.isEmpty()) return;
+
+  const center = box.getCenter(new THREE.Vector3());
+  const size = box.getSize(new THREE.Vector3());
+  const radius = Math.max(size.length() * 0.5, 0.05);
+  const fovRad = THREE.MathUtils.degToRad(camera.fov || 45);
+  const dist = Math.max((radius / Math.sin(fovRad / 2)) * 1.18, radius * 2.25);
+
+  const dir = new THREE.Vector3();
+  if (view === 'front') {
+    dir.set(0, 0.08, 1);
+  } else if (view === 'back') {
+    dir.set(0, 0.08, -1);
+  } else if (view === 'side') {
+    dir.set(sideViewFlip, 0.06, 0);
+    sideViewFlip *= -1;
+  } else if (view === 'top') {
+    dir.set(0, 1, 0.14);
+  }
+  dir.normalize();
+
+  studioCamAnim = {
+    startTime: performance.now(),
+    duration: 420,
+    startPos: camera.position.clone(),
+    endPos: center.clone().addScaledVector(dir, dist),
+    startTarget: controls.target.clone(),
+    endTarget: center.clone()
+  };
+
+  studioViewBtns.forEach((b) => b.classList.toggle('active', b.dataset.view === view));
+}
+
+if (typeof controls !== 'undefined' && controls) {
+  controls.addEventListener('start', () => {
+    studioCamAnim = null;
+    studioViewBtns.forEach((b) => b.classList.remove('active'));
+  });
+}
+
+if (btnStudioNeighbors) {
+  btnStudioNeighbors.addEventListener('click', () => {
+    const target = getStudioInspectTarget();
+    if (!target) return;
+    if (isNeighborsActive) {
+      clearNeighbors(true, false);
+    } else {
+      showNeighborsForTarget(target);
+    }
+  });
+}
+
+if (btnStudioSpin) {
+  btnStudioSpin.addEventListener('click', () => {
+    setTurntable(!isTurntableActive);
+  });
+}
+
+studioViewBtns.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    focusStandardAngle(btn.dataset.view);
+  });
+});
+
+(function tickInspectStudio(now) {
+  requestAnimationFrame(tickInspectStudio);
+
+  const inspectingNow = typeof isInspectMode !== 'undefined' && Boolean(isInspectMode);
+  const currentTarget = inspectingNow ? getStudioInspectTarget() : null;
+
+  if (inspectingNow && !studioWasInspecting) {
+    studioWasInspecting = true;
+    studioCurrentTarget = currentTarget;
+    sideViewFlip = 1;
+    lastStudioLayerMask = getLayerActiveMask();
+    if (inspectStudioBar) inspectStudioBar.classList.add('visible');
+  } else if (!inspectingNow && studioWasInspecting) {
+    studioWasInspecting = false;
+    studioCurrentTarget = null;
+    studioCamAnim = null;
+    if (isNeighborsActive || temporarilyHiddenByNeighbors.size > 0) clearNeighbors(false, false);
+    if (isTurntableActive) setTurntable(false);
+    studioViewBtns.forEach((b) => b.classList.remove('active'));
+    if (inspectStudioBar) inspectStudioBar.classList.remove('visible');
+  } else if (inspectingNow && currentTarget !== studioCurrentTarget) {
+    if (isNeighborsActive) clearNeighbors(true, false);
+    studioCurrentTarget = currentTarget;
+  } else if (inspectingNow && isNeighborsActive) {
+    // Sol panelden herhangi bir katman açılıp kapatılırsa komşuları anında güncelle
+    const currentMask = getLayerActiveMask();
+    if (currentMask !== lastStudioLayerMask) {
+      lastStudioLayerMask = currentMask;
+      refreshNeighbors();
+    }
+  }
+
+  if (studioCamAnim && typeof camera !== 'undefined' && typeof controls !== 'undefined') {
+    const t = Math.min((now - studioCamAnim.startTime) / studioCamAnim.duration, 1);
+    const ease = 1 - Math.pow(1 - t, 3);
+    camera.position.lerpVectors(studioCamAnim.startPos, studioCamAnim.endPos, ease);
+    controls.target.lerpVectors(studioCamAnim.startTarget, studioCamAnim.endTarget, ease);
+    if (t >= 1) studioCamAnim = null;
+  }
+})(performance.now());
+
+// 13.11. ÖZEL İNCELE DETAYLI ANLATIM & 3D ANATOMİK PROFİL KARTI
+let inspectDetailHost = null;
+let inspectDetailCard = null;
+let lastDetailedTarget = null;
+let wasDetailedInspecting = false;
+
+const SYSTEM_LABELS = {
+  skeleton: 'İskelet Sistemi',
+  muscle: 'Kas Sistemi',
+  cardio: 'Dolaşım Sistemi',
+  nervous: 'Sinir Sistemi',
+  organs: 'İç Organlar'
+};
+
+function findInspectInfoCard() {
+  if (inspectDetailCard && document.body.contains(inspectDetailCard)) {
+    return inspectDetailCard;
+  }
+
+  // Mevcut Özel İncele butonundan sağ bilgi kartını otomatik yakala
+  const btn =
+    document.getElementById('btn-inspect') ||
+    Array.from(document.querySelectorAll('button')).find((b) =>
+      /özel incele|incelemeden çık|incelemeyi bitir/i.test(b.textContent || '')
+    );
+
+  if (btn) {
+    let el = btn.parentElement;
+    while (el && el !== document.body) {
+      const style = window.getComputedStyle(el);
+      if (style.position === 'fixed' || style.position === 'absolute' || el.id.toLowerCase().includes('info')) {
+        inspectDetailCard = el;
+        return el;
+      }
+      el = el.parentElement;
+    }
+    inspectDetailCard = btn.parentElement;
+    return inspectDetailCard;
+  }
+
+  inspectDetailCard =
+    document.getElementById('info-panel') ||
+    document.getElementById('info-card') ||
+    null;
+  return inspectDetailCard;
+}
+
+function ensureDetailPanelMounted() {
+  const card = findInspectInfoCard();
+  if (!card) return null;
+
+  if (!inspectDetailHost || !card.contains(inspectDetailHost)) {
+    inspectDetailHost = document.createElement('div');
+    inspectDetailHost.id = 'inspect-detail-panel';
+    card.appendChild(inspectDetailHost);
+  }
+  return inspectDetailHost;
+}
+
+function detectSystemKeyForObj(obj) {
+  const checks = [
+    { key: 'skeleton', group: typeof skeletonGroup !== 'undefined' ? skeletonGroup : null },
+    { key: 'muscle', group: typeof muscleGroup !== 'undefined' ? muscleGroup : null },
+    { key: 'cardio', group: typeof cardioGroup !== 'undefined' ? cardioGroup : null },
+    { key: 'nervous', group: typeof nervousGroup !== 'undefined' ? nervousGroup : null },
+    { key: 'organs', group: typeof organsGroup !== 'undefined' ? organsGroup : null }
+  ];
+  let curr = obj;
+  while (curr) {
+    for (const c of checks) {
+      if (c.group && curr === c.group) return c.key;
+    }
+    curr = curr.parent;
+  }
+  return 'organs';
+}
+let cachedMeshNameSet = new Set();
+let cachedMeshCount = -1;
+
+function getSceneMeshNameSet(root) {
+  let count = 0;
+  root.traverse((o) => { if (o.isMesh) count++; });
+  if (count !== cachedMeshCount) {
+    cachedMeshNameSet = new Set();
+    root.traverse((o) => {
+      if (!o.isMesh || !o.name) return;
+      const norm = o.name.replace(/_/g, ' ').replace(/\s*\d+$/, '').trim().toLowerCase();
+      if (norm) cachedMeshNameSet.add(norm);
+    });
+    cachedMeshCount = count;
+  }
+  return cachedMeshNameSet;
+}
+
+function parseAnatomyMeshName(raw, root) {
+  let base = (raw || '').replace(/_/g, ' ').replace(/\s*\d+$/, '').trim();
+  if (!base) return { base: '', side: '', formatted: '' };
+
+  const nameSet = getSceneMeshNameSet(root);
+  let side = '';
+
+  if (/[\s.-]r$/i.test(base)) {
+    base = base.replace(/[\s.-]r$/i, '').trim();
+    side = 'Sağ';
+  } else if (/[\s.-]l$/i.test(base)) {
+    base = base.replace(/[\s.-]l$/i, '').trim();
+    side = 'Sol';
+  } else {
+    const low = base.toLowerCase();
+    if (low.length > 3 && low.endsWith('r') && nameSet.has(low.slice(0, -1) + 'l')) {
+      base = base.slice(0, -1).trim();
+      side = 'Sağ';
+    } else if (low.length > 3 && low.endsWith('l') && nameSet.has(low.slice(0, -1) + 'r')) {
+      base = base.slice(0, -1).trim();
+      side = 'Sol';
+    }
+  }
+
+  if (base) base = base.charAt(0).toUpperCase() + base.slice(1);
+  return { base, side, formatted: side ? `${base} (${side})` : base };
+}
+
+function readCurrentCardTexts(card, target) {
+  let title = '';
+  let latin = '';
+  if (card) {
+    const h = card.querySelector('h1, h2, h3, #part-name, #info-title, .info-title');
+    if (h) title = (h.textContent || '').trim();
+
+    const sub = card.querySelector('#part-latin, #info-latin, .latin-name, em, i, small');
+    if (sub) latin = (sub.textContent || '').trim();
+  }
+  if (!latin && target && target.name) {
+    latin = target.name.replace(/_/g, ' ').replace(/\.[lr]$/i, '').trim();
+  }
+  return { title, latin };
+}
+
+function computeAnatomicalProfile(target, title, latin) {
+  const root = (typeof anatomyRoot !== 'undefined' && anatomyRoot) ? anatomyRoot : scene;
+  const refGroup = (typeof skeletonGroup !== 'undefined' && skeletonGroup && skeletonGroup.children.length > 0)
+    ? skeletonGroup
+    : root;
+
+  root.updateMatrixWorld(true);
+  const bodyBox = new THREE.Box3().setFromObject(refGroup);
+  const targetBox = new THREE.Box3().setFromObject(target);
+
+  const bodySize = bodyBox.getSize(new THREE.Vector3());
+  const bodyCenter = bodyBox.getCenter(new THREE.Vector3());
+  const targetSize = targetBox.getSize(new THREE.Vector3());
+  const targetCenter = targetBox.getCenter(new THREE.Vector3());
+
+  const bodyH = Math.max(bodySize.y, 0.5);
+  const bodyW = Math.max(bodySize.x, 0.25);
+
+  // Ortalama yetişkin boyu (175 cm) referansıyla gerçekçi cm hesabı
+  const cmScale = 175 / bodyH;
+  const wCm = Math.max(0.2, targetSize.x * cmScale);
+  const hCm = Math.max(0.2, targetSize.y * cmScale);
+  const dCm = Math.max(0.2, targetSize.z * cmScale);
+  const fmt = (v) => (v >= 10 ? v.toFixed(0) : v.toFixed(1));
+  const dimsText = `${fmt(wCm)} × ${fmt(hCm)} × ${fmt(dCm)} cm`;
+
+  // Taraf (Sağ / Sol / Orta Hat)
+  const parsedTarget = parseAnatomyMeshName(target.name, root);
+const combinedName = `${title} ${latin} ${parsedTarget.base}`.toLowerCase();
+let sideText = 'Orta Hat';
+if (parsedTarget.side === 'Sol' || /\bsol\b|\bleft\b|sinist/.test(combinedName)) {
+  sideText = 'Sol Taraf';
+} else if (parsedTarget.side === 'Sağ' || /\bsağ\b|\bright\b|dext/.test(combinedName)) {
+  sideText = 'Sağ Taraf';
+} else {
+  const dx = targetCenter.x - bodyCenter.x;
+  if (Math.abs(dx) > bodyW * 0.065) {
+    sideText = dx > 0 ? 'Sol Taraf' : 'Sağ Taraf';
+  }
+}
+
+
+  // Anatomik Bölge
+  const relY = (targetCenter.y - bodyBox.min.y) / bodyH;
+  const relX = Math.abs(targetCenter.x - bodyCenter.x) / bodyW;
+  let regionText = 'Gövde';
+  if (relY >= 0.84) {
+    regionText = 'Baş ve Boyun';
+  } else if (relY >= 0.65) {
+    regionText = relX > 0.26 ? 'Üst Ekstremite (Kol)' : 'Göğüs (Toraks)';
+  } else if (relY >= 0.50) {
+    regionText = relX > 0.28 ? 'Üst Ekstremite (Ön Kol)' : 'Karın (Abdomen)';
+  } else if (relY >= 0.41) {
+    regionText = relX > 0.30 ? 'Üst Ekstremite (El)' : 'Pelvis (Leğen)';
+  } else {
+    regionText = 'Alt Ekstremite (Bacak)';
+  }
+
+    // Sahnedeki tüm mesh isimlerinden ikili (Sağ/Sol) haritasını bir kez çıkar
+  if (!computeAnatomicalProfile._meshNameSet) {
+    const nameSet = new Set();
+    root.traverse((o) => {
+      if (!o.isMesh || !o.name) return;
+      const norm = o.name.replace(/_/g, ' ').replace(/\s*\d+$/, '').trim().toLowerCase();
+      if (norm) nameSet.add(norm);
+    });
+    computeAnatomicalProfile._meshNameSet = nameSet;
+  }
+  const meshNameSet = computeAnatomicalProfile._meshNameSet;
+
+  const formatNeighborLabel = (raw) => {
+    let s = (raw || '').replace(/_/g, ' ').replace(/\s*\d+$/, '').trim();
+    if (!s) return '';
+
+    let side = '';
+    if (/[\s.-]r$/i.test(s)) {
+      s = s.replace(/[\s.-]r$/i, '').trim();
+      side = 'Sağ';
+    } else if (/[\s.-]l$/i.test(s)) {
+      s = s.replace(/[\s.-]l$/i, '').trim();
+      side = 'Sol';
+    } else {
+      const low = s.toLowerCase();
+      if (low.length > 3 && low.endsWith('r') && meshNameSet.has(low.slice(0, -1) + 'l')) {
+        s = s.slice(0, -1).trim();
+        side = 'Sağ';
+      } else if (low.length > 3 && low.endsWith('l') && meshNameSet.has(low.slice(0, -1) + 'r')) {
+        s = s.slice(0, -1).trim();
+        side = 'Sol';
+      }
+    }
+
+    if (!s) return '';
+    s = s.charAt(0).toUpperCase() + s.slice(1);
+    return side ? `${s} (${side})` : s;
+  };
+
+  // En yakın 4 farklı komşu yapıyı bul
+  const diag = targetSize.length();
+  const margin = Math.min(Math.max(diag * 0.22, 0.03), 0.12);
+  const searchBox = targetBox.clone().expandByScalar(margin);
+  const tempBox = new THREE.Box3();
+  const tempCenter = new THREE.Vector3();
+  const nearbyMap = new Map();
+
+  root.traverse((obj) => {
+    if (!obj.isMesh || !obj.geometry || obj.name === 'blood-flow-particles') return;
+    if (obj === target || isDescendantOf(obj, target) || isDescendantOf(target, obj)) return;
+
+    if (!obj.geometry.boundingBox) obj.geometry.computeBoundingBox();
+    if (!obj.geometry.boundingBox) return;
+
+    tempBox.copy(obj.geometry.boundingBox).applyMatrix4(obj.matrixWorld);
+    if (!Number.isFinite(tempBox.min.x) || !searchBox.intersectsBox(tempBox)) return;
+
+    tempBox.getCenter(tempCenter);
+    const dist = tempCenter.distanceTo(targetCenter);
+    const formatted = parseAnatomyMeshName(obj.name, root).formatted;
+
+    if (!formatted || formatted.length < 3) return;
+
+    const key = formatted.toLowerCase();
+    if (!nearbyMap.has(key) || nearbyMap.get(key).dist > dist) {
+      nearbyMap.set(key, { label: formatted, dist });
+    }
+  });
+
+  const nearbyLabels = Array.from(nearbyMap.values())
+    .sort((a, b) => a.dist - b.dist)
+    .slice(0, 4)
+    .map((x) => x.label);
+
+  return { dimsText, sideText, regionText, nearbyLabels };
+}
+
+function speakAnatomyTerm(text) {
+  if (!text || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  try {
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = 'en-US';
+    utter.rate = 0.88;
+    window.speechSynthesis.speak(utter);
+  } catch (_) {}
+}
+
+function escapeHtmlSafe(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function renderInspectDetails(target) {
+  const host = ensureDetailPanelMounted();
+  if (!host || !target) return;
+
+  const systemKey = detectSystemKeyForObj(target);
+  const { title, latin } = readCurrentCardTexts(inspectDetailCard, target);
+  const root = (typeof anatomyRoot !== 'undefined' && anatomyRoot) ? anatomyRoot : scene;
+const parsedName = parseAnatomyMeshName(target.name, root);
+const details = getInspectDetails({
+  title,
+  latin,
+  meshName: parsedName.base || target.name || '',
+  systemKey
+});
+
+  const profile = computeAnatomicalProfile(target, title, latin);
+
+  const neighborHtml = profile.nearbyLabels.length > 0
+    ? `
+      <div class="id-section">
+        <div class="id-section-title">📍 Yakın Anatomik Komşuluklar</div>
+        <div class="id-neighbors-wrap">
+          ${profile.nearbyLabels.map((n) => `<span class="id-neighbor-chip">${escapeHtmlSafe(n)}</span>`).join('')}
+        </div>
+      </div>`
+    : '';
+
+  const speakTarget = latin || title;
+  const speakBtnHtml = (speakTarget && 'speechSynthesis' in window)
+    ? `<button type="button" class="id-speak-btn" id="btn-id-speak" title="Latince terimi dinle">🔊 Telaffuz</button>`
+    : '';
+
+  host.innerHTML = `
+    <div class="id-header-row">
+      <span class="id-badge-label">🔬 Detaylı İnceleme Profili</span>
+      ${speakBtnHtml}
+    </div>
+
+    <div class="id-meta-grid">
+      <div class="id-meta-box">
+        <span class="id-meta-k">Sistem</span>
+        <span class="id-meta-v">${escapeHtmlSafe(SYSTEM_LABELS[systemKey] || 'Anatomi')}</span>
+      </div>
+      <div class="id-meta-box">
+        <span class="id-meta-k">Bölge</span>
+        <span class="id-meta-v">${escapeHtmlSafe(profile.regionText)}</span>
+      </div>
+      <div class="id-meta-box">
+        <span class="id-meta-k">Konum / Taraf</span>
+        <span class="id-meta-v">${escapeHtmlSafe(profile.sideText)}</span>
+      </div>
+      <div class="id-meta-box">
+        <span class="id-meta-k">Yaklaşık Boyut</span>
+        <span class="id-meta-v">${escapeHtmlSafe(profile.dimsText)}</span>
+      </div>
+    </div>
+
+    <div class="id-section">
+      <div class="id-section-title">⚙️ Detaylı İşlev ve Mekanizma</div>
+      <p>${escapeHtmlSafe(details.mechanism)}</p>
+    </div>
+
+    <div class="id-section">
+      <div class="id-section-title">🩺 Klinik Önem</div>
+      <p>${escapeHtmlSafe(details.clinical)}</p>
+    </div>
+
+    <div class="id-tip-box">
+      <div class="id-section-title">💡 Akılda Kalıcı Not</div>
+      <p>${escapeHtmlSafe(details.tip)}</p>
+    </div>
+
+    ${neighborHtml}
+  `;
+
+  host.classList.add('visible');
+  if (inspectDetailCard) inspectDetailCard.classList.add('inspect-card-expanded');
+
+  const speakBtn = host.querySelector('#btn-id-speak');
+  if (speakBtn) {
+    speakBtn.addEventListener('click', () => speakAnatomyTerm(speakTarget));
+  }
+}
+
+function hideInspectDetails() {
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    window.speechSynthesis.cancel();
+  }
+  if (inspectDetailHost) inspectDetailHost.classList.remove('visible');
+  if (inspectDetailCard) inspectDetailCard.classList.remove('inspect-card-expanded');
+}
+
+(function tickInspectDetails() {
+  requestAnimationFrame(tickInspectDetails);
+
+  const inspectingNow = typeof isInspectMode !== 'undefined' && Boolean(isInspectMode);
+  const currentTarget = inspectingNow ? getStudioInspectTarget() : null;
+
+  if (inspectingNow && (!wasDetailedInspecting || currentTarget !== lastDetailedTarget)) {
+    wasDetailedInspecting = true;
+    lastDetailedTarget = currentTarget;
+    // Kart başlıklarının güncellenmesi için tek kare bekleyip detaylı paneli çiz
+    requestAnimationFrame(() => {
+      if (typeof isInspectMode !== 'undefined' && isInspectMode && currentTarget) {
+        renderInspectDetails(currentTarget);
+      }
+    });
+  } else if (!inspectingNow && wasDetailedInspecting) {
+    wasDetailedInspecting = false;
+    lastDetailedTarget = null;
+    hideInspectDetails();
+  }
+})();
 
 // 14. ANA DÖNGÜ
 function animate() {

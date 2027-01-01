@@ -412,6 +412,199 @@ canvas {
   background: linear-gradient(135deg, rgba(220, 38, 38, 0.9), rgba(239, 68, 68, 0.85));
   border-color: rgba(248, 113, 113, 0.7);
 }
+/* Özel İncele Stüdyo Barı */
+#inspect-studio-bar {
+  position: fixed;
+  bottom: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 45;
+  display: none;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: 16px;
+  background: rgba(10, 15, 30, 0.84);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  max-width: calc(100vw - 24px);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+#inspect-studio-bar::-webkit-scrollbar {
+  display: none;
+}
+#inspect-studio-bar.visible {
+  display: flex;
+}
+.studio-btn {
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(30, 41, 59, 0.72);
+  color: #e2e8f0;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 7px 11px;
+  border-radius: 10px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.18s ease;
+  font-family: inherit;
+}
+.studio-btn:hover {
+  background: rgba(56, 189, 248, 0.2);
+  border-color: rgba(56, 189, 248, 0.5);
+  color: #ffffff;
+}
+.studio-btn.active {
+  background: linear-gradient(135deg, #0284c7, #0ea5e9);
+  border-color: #38bdf8;
+  color: #ffffff;
+  box-shadow: 0 0 14px rgba(14, 165, 233, 0.4);
+}
+.studio-divider {
+  width: 1px;
+  height: 20px;
+  background: rgba(148, 163, 184, 0.25);
+  margin: 0 2px;
+  flex-shrink: 0;
+}
+@media (max-width: 768px) {
+  #inspect-studio-bar {
+    top: 68px;
+    bottom: auto;
+    padding: 6px 8px;
+    gap: 5px;
+  }
+  .studio-btn {
+    font-size: 11.5px;
+    padding: 6px 9px;
+  }
+}
+/* Özel İncele Detaylı Anlatım Paneli */
+.inspect-card-expanded {
+  max-height: calc(100vh - 115px) !important;
+  overflow-y: auto !important;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(56, 189, 248, 0.35) transparent;
+}
+.inspect-card-expanded::-webkit-scrollbar {
+  width: 5px;
+}
+.inspect-card-expanded::-webkit-scrollbar-thumb {
+  background: rgba(56, 189, 248, 0.35);
+  border-radius: 99px;
+}
+#inspect-detail-panel {
+  display: none;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(148, 163, 184, 0.22);
+  font-size: 12.5px;
+  line-height: 1.55;
+  animation: inspectDetailFade 0.24s ease;
+}
+#inspect-detail-panel.visible {
+  display: block;
+}
+@keyframes inspectDetailFade {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.id-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.id-badge-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #38bdf8;
+}
+.id-speak-btn {
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  background: rgba(56, 189, 248, 0.12);
+  color: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 4px 9px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.16s ease;
+  font-family: inherit;
+}
+.id-speak-btn:hover {
+  background: rgba(56, 189, 248, 0.26);
+}
+.id-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.id-meta-box {
+  background: rgba(148, 163, 184, 0.1);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 9px;
+  padding: 6px 8px;
+}
+.id-meta-k {
+  display: block;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.68;
+  margin-bottom: 2px;
+}
+.id-meta-v {
+  display: block;
+  font-size: 11.8px;
+  font-weight: 600;
+}
+.id-section {
+  margin-bottom: 10px;
+}
+.id-section-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #38bdf8;
+  margin-bottom: 3px;
+}
+.id-section p {
+  margin: 0;
+  opacity: 0.92;
+}
+.id-tip-box {
+  background: rgba(56, 189, 248, 0.1);
+  border-left: 3px solid #38bdf8;
+  border-radius: 0 8px 8px 0;
+  padding: 8px 10px;
+  margin-top: 8px;
+  margin-bottom: 10px;
+}
+.id-neighbors-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 5px;
+}
+.id-neighbor-chip {
+  font-size: 11px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.14);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+}
+@media (max-width: 768px) {
+  .inspect-card-expanded {
+    max-height: 52vh !important;
+  }
+}
 
     </style>
   </head>
@@ -547,6 +740,17 @@ canvas {
           <button id="btn-inspect" class="inspect-btn" style="display: none;">🔍 Özel İncele</button>
 
     </div>
+<!-- Özel İncele Stüdyo Araç Çubuğu -->
+<div id="inspect-studio-bar" aria-label="Özel İnceleme Araçları">
+  <button id="btn-studio-neighbors" class="studio-btn" title="Yakın komşu yapıları yarı şeffaf göster">🧲 Komşular</button>
+  <span class="studio-divider"></span>
+  <button class="studio-btn studio-view-btn" data-view="front" title="Ön görünüm (Anterior)">Ön</button>
+  <button class="studio-btn studio-view-btn" data-view="back" title="Arka görünüm (Posterior)">Arka</button>
+  <button class="studio-btn studio-view-btn" data-view="side" title="Yan görünüm (Sağ/Sol değiştir)">Yan</button>
+  <button class="studio-btn studio-view-btn" data-view="top" title="Üst görünüm (Superior)">Üst</button>
+  <span class="studio-divider"></span>
+  <button id="btn-studio-spin" class="studio-btn" title="360° otomatik vitrin dönüşü">🔄 360°</button>
+</div>
 
     <script type="module" src="/src/main.js"></script>
   </body>
