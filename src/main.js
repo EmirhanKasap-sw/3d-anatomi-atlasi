@@ -1573,25 +1573,16 @@ let isAnimating = true;
 const btnAnim = document.getElementById('btn-anim');
 btnAnim.addEventListener('click', () => {
   isAnimating = !isAnimating;
-  btnAnim.innerText = isAnimating ? "💓 Animasyonlar: Açık" : "⏸️ Animasyonlar: Kapalı";
+  btnAnim.innerText = isAnimating
+    ? "🫁 Soluk Alma/Verme: Açık"
+    : "🫁 Soluk Alma/Verme: Kapalı";
   btnAnim.classList.toggle('active', isAnimating);
 
   if (!isAnimating) {
-    if (heartReady) {
-      atriaPivot.scale.set(1, 1, 1);
-      ventriclePivot.scale.set(1, 1, 1);
-      ventriclePivot.rotation.set(0, 0, 0);
-    }
     resetBreathingPivots();
-    resetLimbRigs();
-    clearMuscleActivityGlow();
-    nervousMeshes.forEach((m) => {
-      if (m !== selectedPart && m.material.emissive) {
-        m.material.emissive.setHex(0x000000);
-      }
-    });
   }
 });
+
 
 let isXray = false;
 const xrayBtn = document.getElementById('btn-xray');
@@ -1843,7 +1834,7 @@ function updateAnimations() {
   const dt = Math.min((now - lastFrameTime) * 0.001, 0.05);
   lastFrameTime = now;
 
-  if (!isAnimating) return;
+ if (typeof isQuizActive !== 'undefined' && isQuizActive) return;
 
   const cfg = activityModes[currentMode];
   heartPhase = (heartPhase + dt * cfg.heartFreq) % 1;
@@ -1877,7 +1868,9 @@ function updateAnimations() {
   }
 
   // 2. Nefes Alıp Verme (İskelet + Kas + Diyafram + Akciğerler + Damar/Sinir)
-  if (breathingReady) {
+    // 2. Nefes Alıp Verme (İskelet + Kas + Diyafram + Akciğerler + Damar/Sinir)
+  if (breathingReady && isAnimating) {
+
     const rawWave = (Math.sin(breathPhase - Math.PI / 2) + 1) * 0.5;
     const breath = Math.pow(rawWave, 1.35) * cfg.breathDepth;
 
@@ -2936,8 +2929,8 @@ const _tmpBloodVec = new THREE.Vector3();
     bloodPoints.material.clippingPlanes = firstMat.clippingPlanes;
   }
 
-  const btnAnimEl = document.getElementById('btn-anim');
-  const animRunning = !btnAnimEl || btnAnimEl.classList.contains('active');
+   const animRunning = !(typeof isQuizActive !== 'undefined' && isQuizActive);
+
   const inspectTargetChanged = activeInspectTarget !== lastBloodInspectTarget;
   lastBloodInspectTarget = activeInspectTarget;
 
