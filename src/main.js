@@ -12,6 +12,9 @@ import { getJointInfo } from './jointsData.js';
 import { attachNoteInput, initNotesDrawer } from './notes.js';
 import { initWireframeMode } from './wireframe.js';
 import { initQuizMode } from './quiz.js';
+import { initDissectionTools } from './dissection.js';
+import './dissection.css';
+
 
 
 
@@ -1422,11 +1425,13 @@ window.addEventListener('pointerup', (event) => {
     : rawIntersects;
 
 
-    if (intersects.length > 0) {
+      if (intersects.length > 0) {
     const clickedMesh = intersects[0].object;
+    if (dissectionController?.handleMeshClick(clickedMesh)) return;
     highlightAndShowInfo(clickedMesh);
     focusOnMesh(clickedMesh);
-  } else if (selectedPart) {
+  }
+     else if (selectedPart) {
     if (selectedPart.material && selectedPart.material.emissive) {
       selectedPart.material.emissive.setHex(0x000000);
     }
@@ -1789,16 +1794,13 @@ if (btnOrgansXray) {
 
 document.getElementById('btn-hide').addEventListener('click', () => {
   if (selectedPart) {
-    selectedPart.visible = false;
-    selectedPart.material.emissive.setHex(0x000000);
-    selectedPart = null;
     if (isInspectMode) exitInspectMode();
-setInspectCandidate(null);
-
+    dissectionController.hideMesh(selectedPart);
   }
 });
 
 document.getElementById('btn-show-all').addEventListener('click', () => {
+  dissectionController.resetAll();
   clickableParts.forEach((part) => (part.visible = true));
   skeletonGroup.visible = true;
   btnSkeleton.classList.add('active');
@@ -1812,8 +1814,8 @@ document.getElementById('btn-show-all').addEventListener('click', () => {
   if (btnOrgans) btnOrgans.classList.add('active');
   jointsGroup.visible = true;
   if (btnJoints) btnJoints.classList.add('active');
-
 });
+
 
 const btnResetCam = document.getElementById('btn-reset-cam');
 if (btnResetCam) {
@@ -4271,6 +4273,35 @@ const notesController = initNotesDrawer({
   }
 });
 
+// 13.16. DİSEKSİYON ARAÇ ÇUBUĞU (SOYMA / SOLUKLAŞTIRMA / CTRL+Z)
+const dissectionController = initDissectionTools({
+  getSelectedPart: () => selectedPart,
+  getVisibleMeshes: () =>
+    clickableParts.filter((p) => {
+      if (!p.visible || p.userData.isCovering) return false;
+      const layer = p.userData.layer;
+      if (layer === 'skeleton') return skeletonGroup.visible;
+      if (layer === 'muscle') return muscleGroup.visible;
+      if (layer === 'cardio') return cardioGroup.visible;
+      if (layer === 'nervous') return nervousGroup.visible;
+      if (layer === 'organs') return organsGroup.visible;
+      if (layer === 'joints') return jointsGroup.visible;
+      return false;
+    }),
+  onClearSelection: () => {
+    selectedPart = null;
+    if (!isInspectMode) {
+      setInspectCandidate(null);
+      document.getElementById('part-title').innerText = 'Bir Parçaya Tıkla';
+      document.getElementById('part-latin').innerText = 'Etkileşimli 3D Atlas';
+      document.getElementById('part-colloquial').style.display = 'none';
+      document.getElementById('part-desc').innerText =
+        'Üstteki arama çubuğundan yapı arayabilir veya modele tıklayabilirsin.';
+    }
+  },
+  isInspecting: () => typeof isInspectMode !== 'undefined' && Boolean(isInspectMode),
+  isQuizActive: () => typeof isQuizActive !== 'undefined' && Boolean(isQuizActive)
+});
 
 // 14. ANA DÖNGÜ
 function animate() {
