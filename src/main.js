@@ -9,6 +9,7 @@ import { getNervousInfo } from './nervousData.js';
 import { getOrganInfo } from './organsData.js';
 import { getInspectDetails } from './inspectDetailsData.js';
 import { getJointInfo } from './jointsData.js';
+import { attachNoteInput, initNotesDrawer } from './notes.js';
 
 
 // 1. SAHNE, KAMERA VE RENDERER
@@ -3778,45 +3779,17 @@ const details = getInspectDetails({
     speakBtn.addEventListener('click', () => speakAnatomyTerm(speakTarget));
   }
 
-    // Kişisel Çalışma Notu (localStorage)
-  const noteKey = `atlas-note:${(target.name || title || 'part').toLowerCase()}`;
-  const noteInput = host.querySelector('#id-note-input');
-  const noteStatus = host.querySelector('#id-note-status');
-  if (noteInput) {
-    let savedText = '';
-    const rawSaved = localStorage.getItem(noteKey);
-    if (rawSaved) {
-      try {
-        const parsed = JSON.parse(rawSaved);
-        savedText = parsed.text || '';
-      } catch {
-        savedText = rawSaved;
-      }
-    }
-    noteInput.value = savedText;
-    if (noteStatus && savedText) noteStatus.innerText = '✓ Kayıtlı';
+      // Kişisel Çalışma Notu (localStorage)
+  attachNoteInput({
+    noteInput: host.querySelector('#id-note-input'),
+    noteStatus: host.querySelector('#id-note-status'),
+    meshName: target.name || '',
+    title,
+    systemLabel: SYSTEM_LABELS[systemKey] || 'Anatomi',
+    systemKey,
+    onUpdate: () => notesController?.renderNotesDrawer()
+  });
 
-    noteInput.addEventListener('keydown', (e) => e.stopPropagation());
-    noteInput.addEventListener('click', (e) => e.stopPropagation());
-
-    noteInput.addEventListener('input', () => {
-      const val = noteInput.value;
-      if (val.trim()) {
-        localStorage.setItem(noteKey, JSON.stringify({
-          text: val,
-          title: title || target.name || 'Bilinmeyen Yapı',
-          system: SYSTEM_LABELS[systemKey] || 'Anatomi',
-          layer: systemKey,
-          meshName: target.name || ''
-        }));
-        if (noteStatus) noteStatus.innerText = '✓ Kaydedildi';
-      } else {
-        localStorage.removeItem(noteKey);
-        if (noteStatus) noteStatus.innerText = '';
-      }
-      if (typeof renderNotesDrawer === 'function') renderNotesDrawer();
-    });
-  }
 
 }
 
@@ -4434,112 +4407,33 @@ if (btnStudioWireframe) {
 })();
 
 // 13.15. SAĞ TARAF "NOTLARIM" LİSTESİ PANELİ
-const btnMyNotes = document.getElementById('btn-my-notes');
-const notesDrawer = document.getElementById('notes-drawer');
-const btnCloseNotes = document.getElementById('btn-close-notes');
-const notesListEl = document.getElementById('notes-list');
+const notesController = initNotesDrawer({
+  onJumpToMesh: (meshName) => {
+    const targetMesh = clickableParts.find(
+      (m) => (m.name || '').toLowerCase() === (meshName || '').toLowerCase()
+    );
+    if (!targetMesh) return;
 
-function renderNotesDrawer() {
-  if (!notesListEl) return;
-  notesListEl.innerHTML = '';
-
-  const notes = [];
-  for (let i = 0; i < localStorage.length; i++) {
-    const key = localStorage.key(i);
-    if (!key || !key.startsWith('atlas-note:')) continue;
-    const raw = localStorage.getItem(key);
-    if (!raw) continue;
-
-    try {
-      const data = JSON.parse(raw);
-      if (data && data.text && data.text.trim()) {
-        notes.push({ key, ...data });
-      }
-    } catch {
-      if (raw.trim()) {
-        notes.push({
-          key,
-          text: raw,
-          title: key.replace('atlas-note:', ''),
-          system: 'Anatomi',
-          layer: '',
-          meshName: key.replace('atlas-note:', '')
-        });
-      }
+    if (isInspectMode) exitInspectMode();
+    const layerMap = {
+      skeleton: { group: skeletonGroup, btn: btnSkeleton },
+      muscle: { group: muscleGroup, btn: btnMuscle },
+      cardio: { group: cardioGroup, btn: btnCardio },
+      nervous: { group: nervousGroup, btn: btnNervous },
+      organs: { group: organsGroup, btn: btnOrgans },
+      joints: { group: jointsGroup, btn: btnJoints }
+    };
+    const entry = layerMap[targetMesh.userData.layer];
+    if (entry) {
+      entry.group.visible = true;
+      if (entry.btn) entry.btn.classList.add('active');
     }
+    targetMesh.visible = true;
+    highlightAndShowInfo(targetMesh);
+    focusOnMesh(targetMesh);
   }
+});
 
-  if (notes.length === 0) {
-    notesListEl.innerHTML =
-      '<div class="notes-empty">Henüz kayıtlı notun yok. Bir parçaya tıklayıp <strong>Özel İncele</strong> içinden not ekleyebilirsin.</div>';
-    return;
-  }
-
-  notes.forEach((item) => {
-    const card = document.createElement('div');
-    card.className = 'note-card';
-    card.innerHTML = `
-      <div class="note-card-top">
-        <span class="note-card-system">${escapeHtmlSafe(item.system)}</span>
-        <button type="button" class="note-card-del" title="Notu Sil">🗑️</button>
-      </div>
-      <div class="note-card-title" title="Bu parçaya git">${escapeHtmlSafe(item.title)}</div>
-      <div class="note-card-text">${escapeHtmlSafe(item.text)}</div>
-    `;
-
-    // Başlığa tıklayınca o katmanı açıp parçaya odaklan
-    card.querySelector('.note-card-title').addEventListener('click', () => {
-      const targetMesh = clickableParts.find(
-        (m) => (m.name || '').toLowerCase() === (item.meshName || '').toLowerCase()
-      );
-      if (targetMesh) {
-        if (isInspectMode) exitInspectMode();
-        const layerMap = {
-          skeleton: { group: skeletonGroup, btn: btnSkeleton },
-          muscle: { group: muscleGroup, btn: btnMuscle },
-          cardio: { group: cardioGroup, btn: btnCardio },
-          nervous: { group: nervousGroup, btn: btnNervous },
-          organs: { group: organsGroup, btn: btnOrgans },
-          joints: { group: jointsGroup, btn: btnJoints }
-        };
-        const entry = layerMap[targetMesh.userData.layer];
-        if (entry) {
-          entry.group.visible = true;
-          if (entry.btn) entry.btn.classList.add('active');
-        }
-        targetMesh.visible = true;
-        highlightAndShowInfo(targetMesh);
-        focusOnMesh(targetMesh);
-        notesDrawer.classList.remove('open');
-        if (btnMyNotes) btnMyNotes.classList.remove('active');
-      }
-    });
-
-    // Çöp kutusuna tıklayınca notu sil
-    card.querySelector('.note-card-del').addEventListener('click', () => {
-      localStorage.removeItem(item.key);
-      renderNotesDrawer();
-    });
-
-    notesListEl.appendChild(card);
-  });
-}
-
-if (btnMyNotes && notesDrawer) {
-  btnMyNotes.addEventListener('click', () => {
-    const willOpen = !notesDrawer.classList.contains('open');
-    notesDrawer.classList.toggle('open', willOpen);
-    btnMyNotes.classList.toggle('active', willOpen);
-    if (willOpen) renderNotesDrawer();
-  });
-}
-
-if (btnCloseNotes && notesDrawer) {
-  btnCloseNotes.addEventListener('click', () => {
-    notesDrawer.classList.remove('open');
-    if (btnMyNotes) btnMyNotes.classList.remove('active');
-  });
-}
 
 // 14. ANA DÖNGÜ
 function animate() {
