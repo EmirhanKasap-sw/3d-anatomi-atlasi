@@ -14,7 +14,7 @@ import { initWireframeMode } from './wireframe.js';
 import { initQuizMode } from './quiz.js';
 import { initDissectionTools } from './dissection.js';
 import './dissection.css';
-
+import { initRegionalPresets } from './regions.js';
 
 
 
@@ -1801,6 +1801,7 @@ document.getElementById('btn-hide').addEventListener('click', () => {
 
 document.getElementById('btn-show-all').addEventListener('click', () => {
   dissectionController.resetAll();
+    regionsController?.resetRegion(false);
   clickableParts.forEach((part) => (part.visible = true));
   skeletonGroup.visible = true;
   btnSkeleton.classList.add('active');
@@ -4298,6 +4299,35 @@ const dissectionController = initDissectionTools({
       document.getElementById('part-desc').innerText =
         'Üstteki arama çubuğundan yapı arayabilir veya modele tıklayabilirsin.';
     }
+  },
+  isInspecting: () => typeof isInspectMode !== 'undefined' && Boolean(isInspectMode),
+  isQuizActive: () => typeof isQuizActive !== 'undefined' && Boolean(isQuizActive)
+});
+// 13.17. BÖLGESEL HAZIR SAHNELER (PRESETS)
+const regionsController = initRegionalPresets({
+  anatomyRoot,
+  skeletonGroup,
+  clickableParts,
+  getLayerMap: () => ({
+    skeleton: { group: skeletonGroup, btn: btnSkeleton },
+    muscle: { group: muscleGroup, btn: btnMuscle },
+    cardio: { group: cardioGroup, btn: btnCardio },
+    nervous: { group: nervousGroup, btn: btnNervous },
+    organs: { group: organsGroup, btn: btnOrgans },
+    joints: { group: jointsGroup, btn: btnJoints }
+  }),
+  getSkeletonXray: () => isXray,
+  setSkeletonXray,
+  camera,
+  flyTo: (destPos, destTarget, duration) => {
+    isFocusing = false;
+    animateCameraTo(destPos, destTarget, duration);
+  },
+  resetCamera,
+  onBeforeRegionChange: () => {
+    autoSkeletonForJoints = false;
+    autoXrayForJoints = false;
+    dissectionController?.resetAll();
   },
   isInspecting: () => typeof isInspectMode !== 'undefined' && Boolean(isInspectMode),
   isQuizActive: () => typeof isQuizActive !== 'undefined' && Boolean(isQuizActive)
