@@ -57,9 +57,11 @@ const sideLight = new THREE.DirectionalLight(0xffeedd, 1.1);
 sideLight.position.set(-6, 3, 2);
 scene.add(sideLight);
 
-const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.9);
-rimLight.position.set(0, 4, -7);
+// Arkadan vuran yumuşak kenar ışığı (koyu organ ve damarları arka plandan ayırır)
+const rimLight = new THREE.DirectionalLight(0xcfe8ff, 1.35);
+rimLight.position.set(-2.5, 3.0, -4.0);
 scene.add(rimLight);
+
 
 // 3. DRACO ÇÖZÜCÜLÜ GLTF LOADER
 const dracoLoader = new DRACOLoader();
@@ -642,22 +644,23 @@ loader.load(
           lowerName.includes('linea_alba') ||
           lowerName.includes('tract');
 
-        if (isTendon) {
-          // Tendon & Aponevroz: Sedefli, lifli gümüş-fildişi
+                if (isTendon) {
+          // Tendon & Aponevroz: Doğal, mat-sedefli sıcak fildişi
           child.material = new THREE.MeshPhysicalMaterial({
-            color: 0xe6e1d8,
-            roughness: 0.38,
-            metalness: 0.03,
-            clearcoat: 0.35,
-            clearcoatRoughness: 0.28,
+            color: 0xcfc4b4,
+            roughness: 0.52,
+            metalness: 0.02,
+            clearcoat: 0.16,
+            clearcoatRoughness: 0.42,
             bumpMap: muscleFiberBumpMap,
-            bumpScale: 0.0025,
-            sheen: 0.55,
-            sheenRoughness: 0.45,
-            sheenColor: new THREE.Color(0xf8fafc),
+            bumpScale: 0.0028,
+            sheen: 0.25,
+            sheenRoughness: 0.55,
+            sheenColor: new THREE.Color(0xe6dccf),
             side: THREE.DoubleSide
           });
-        } else {
+        }
+          else {
           // Her kas grubuna hafif doğal ton farkı (komşu kaslar birbirinden net ayrılır)
           let hash = 0;
           for (let i = 0; i < child.name.length; i++) {
@@ -781,14 +784,15 @@ lazyLoader.load(
           });
           ventricleParts.push(child);
         } else if (isVein && !isArtery) {
-          child.material = new THREE.MeshPhysicalMaterial({
-            color: 0x2b5597,
-            roughness: 0.52,
-            metalness: 0.02,
-            clearcoat: 0.15,
-            clearcoatRoughness: 0.45,
-            side: THREE.DoubleSide
-          });
+  child.material = new THREE.MeshPhysicalMaterial({
+    color: 0x3b82f6,
+    roughness: 0.32,
+    metalness: 0.02,
+    clearcoat: 0.4,
+    clearcoatRoughness: 0.25,
+    side: THREE.DoubleSide
+  });
+
         } else {
           child.material = new THREE.MeshPhysicalMaterial({
             color: 0x8f1d24,
@@ -1017,7 +1021,7 @@ lazyLoader.load(
 
         // Varsayılan ıslak organ dokusu
         let colorHex = 0xc26e68;
-        let roughness = 0.36;
+        let roughness = 0.28;
         let clearcoat = 0.65;
         let clearcoatRoughness = 0.2;
         let bumpScale = 0.0025;
@@ -1033,7 +1037,7 @@ lazyLoader.load(
           sheenColor = 0xffcfd2;
         } else if (lowerName.includes('liver') || lowerName.includes('hepar')) {
           // Karaciğer: Koyu bordo-kahve, çok parlak ıslak kapsül
-          colorHex = 0x5c1a1b;
+          colorHex = 0x7d2628;
           roughness = 0.22;
           clearcoat = 0.88;
           clearcoatRoughness = 0.12;
@@ -1518,11 +1522,36 @@ btnSkeleton.addEventListener('click', () => {
   skeletonGroup.visible = !skeletonGroup.visible;
   btnSkeleton.classList.toggle('active', skeletonGroup.visible);
 });
+let autoSkeletonForJoints = false;
+let autoXrayForJoints = false;
+
 const btnJoints = document.getElementById('layer-joints');
 if (btnJoints) {
   btnJoints.addEventListener('click', () => {
     jointsGroup.visible = !jointsGroup.visible;
     btnJoints.classList.toggle('active', jointsGroup.visible);
+
+    if (jointsGroup.visible) {
+      if (!skeletonGroup.visible) {
+        skeletonGroup.visible = true;
+        btnSkeleton.classList.add('active');
+        autoSkeletonForJoints = true;
+      }
+      if (!isXray) {
+        setSkeletonXray(true);
+        autoXrayForJoints = true;
+      }
+    } else {
+      if (autoXrayForJoints) {
+        setSkeletonXray(false);
+        autoXrayForJoints = false;
+      }
+      if (autoSkeletonForJoints) {
+        skeletonGroup.visible = false;
+        btnSkeleton.classList.remove('active');
+        autoSkeletonForJoints = false;
+      }
+    }
   });
 }
 
@@ -1586,14 +1615,39 @@ btnAnim.addEventListener('click', () => {
     resetBreathingPivots();
   }
 });
+let isNerveImpulseActive = false;
+const btnNerveFlow = document.getElementById('btn-nerve-flow');
+if (btnNerveFlow) {
+  btnNerveFlow.addEventListener('click', () => {
+    isNerveImpulseActive = !isNerveImpulseActive;
+    btnNerveFlow.innerText = isNerveImpulseActive
+      ? "⚡ Sinir İletimi: Açık"
+      : "⚡ Sinir İletimi: Kapalı";
+    btnNerveFlow.classList.toggle('active', isNerveImpulseActive);
+
+    if (isNerveImpulseActive) {
+      nervousGroup.visible = true;
+      if (btnNervous) btnNervous.classList.add('active');
+    } else {
+      nervousMeshes.forEach((m) => {
+        if (m !== selectedPart && m.material && m.material.emissive) {
+          m.material.emissive.setHex(0x000000);
+        }
+      });
+    }
+  });
+}
 
 
 let isXray = false;
 const xrayBtn = document.getElementById('btn-xray');
-xrayBtn.addEventListener('click', () => {
-  isXray = !isXray;
-  xrayBtn.innerText = isXray ? "İskelet X-Ray: Açık" : "İskelet X-Ray: Kapalı";
-  xrayBtn.classList.toggle('active', isXray);
+
+function setSkeletonXray(enabled) {
+  isXray = Boolean(enabled);
+  if (xrayBtn) {
+    xrayBtn.innerText = isXray ? "İskelet X-Ray: Açık" : "İskelet X-Ray: Kapalı";
+    xrayBtn.classList.toggle('active', isXray);
+  }
 
   skeletonMeshes.forEach((part) => {
     if (isXray) {
@@ -1607,7 +1661,13 @@ xrayBtn.addEventListener('click', () => {
     }
     part.material.needsUpdate = true;
   });
+}
+
+xrayBtn.addEventListener('click', () => {
+  autoXrayForJoints = false;
+  setSkeletonXray(!isXray);
 });
+
 
 let isMuscleXray = false;
 const muscleXrayBtn = document.getElementById('btn-muscle-xray');
@@ -1932,9 +1992,12 @@ function updateAnimations() {
   }
 
   // 3. Sinir Sistemi Elektriksel Sinyal Dalgası
-  if (nervousAnimReady && nervousGroup.visible) {
+    if (nervousAnimReady && nervousGroup.visible && isNerveImpulseActive) {
+
     const heightSpan = nervousMaxY - nervousMinY || 1;
     const wavePos = 1 - nervePhase;
+
+  
 
     nervousMeshes.forEach((mesh) => {
       if (mesh === selectedPart || !mesh.material.emissive) return;
