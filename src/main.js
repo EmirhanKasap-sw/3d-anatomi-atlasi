@@ -1637,6 +1637,26 @@ if (btnNerveFlow) {
     }
   });
 }
+let isHeartBeatActive = false;
+const btnHeartBeat = document.getElementById('btn-heart-beat');
+if (btnHeartBeat) {
+  btnHeartBeat.addEventListener('click', () => {
+    isHeartBeatActive = !isHeartBeatActive;
+    btnHeartBeat.innerText = isHeartBeatActive
+      ? "❤️ Kalp Atışı: Açık"
+      : "❤️ Kalp Atışı: Kapalı";
+    btnHeartBeat.classList.toggle('active', isHeartBeatActive);
+
+    if (isHeartBeatActive) {
+      cardioGroup.visible = true;
+      if (btnCardio) btnCardio.classList.add('active');
+    } else if (heartReady) {
+      atriaPivot.scale.set(1, 1, 1);
+      ventriclePivot.scale.set(1, 1, 1);
+      ventriclePivot.rotation.set(0, 0, 0);
+    }
+  });
+}
 
 
 let isXray = false;
@@ -1907,7 +1927,7 @@ function updateAnimations() {
   gaitPhase += dt * (currentMode === 'run' ? 7.5 : 5.0);
 
   // 1. Kalp Atışı
-  if (heartReady) {
+  if (heartReady && isHeartBeatActive) {
     let atriaSqueeze = 0;
     if (heartPhase < 0.16) {
       atriaSqueeze = Math.sin((heartPhase / 0.16) * Math.PI) * cfg.heartPower;
