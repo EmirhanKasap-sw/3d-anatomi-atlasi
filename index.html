@@ -682,6 +682,131 @@ canvas {
 .organ-sub-btn.full-width {
   grid-column: span 2;
 }
+/* ETKİLEŞİMLİ QUİZ MODU */
+#quiz-panel {
+  position: fixed;
+  bottom: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 440px;
+  max-width: calc(100vw - 24px);
+  z-index: 60;
+  display: none;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(12px);
+  color: #f8fafc;
+  box-sizing: border-box;
+}
+#quiz-panel.open {
+  display: flex;
+}
+.quiz-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.quiz-stats {
+  display: flex;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 700;
+}
+.quiz-badge {
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  color: #38bdf8;
+}
+#quiz-category {
+  background: #1e293b;
+  color: #f8fafc;
+  border: 1px solid #334155;
+  border-radius: 8px;
+  padding: 4px 8px;
+  font-size: 12px;
+  outline: none;
+  cursor: pointer;
+}
+.quiz-question {
+  font-size: 14px;
+  font-weight: 600;
+  color: #e2e8f0;
+  margin: 0;
+}
+.quiz-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.quiz-opt-btn {
+  padding: 10px;
+  border-radius: 9px;
+  border: 1px solid #334155;
+  background: #1e293b;
+  color: #f8fafc;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.18s ease;
+}
+.quiz-opt-btn:hover:not(:disabled) {
+  border-color: #38bdf8;
+  background: #334155;
+}
+.quiz-opt-btn.correct {
+  background: rgba(16, 185, 129, 0.25);
+  border-color: #10b981;
+  color: #6ee7b7;
+}
+.quiz-opt-btn.wrong {
+  background: rgba(239, 68, 68, 0.25);
+  border-color: #ef4444;
+  color: #fca5a5;
+}
+.quiz-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 30px;
+}
+#quiz-feedback {
+  font-size: 12px;
+  color: #94a3b8;
+}
+.quiz-actions {
+  display: flex;
+  gap: 6px;
+}
+.quiz-action-btn {
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid #334155;
+  background: #0284c7;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.quiz-action-btn.exit {
+  background: rgba(239, 68, 68, 0.2);
+  border-color: rgba(239, 68, 68, 0.5);
+  color: #fca5a5;
+}
+@media (max-width: 768px) {
+  .quiz-options {
+    grid-template-columns: 1fr;
+  }
+}
 
     </style>
   </head>
@@ -764,6 +889,8 @@ canvas {
 
 
       <div class="section-title">Araçlar</div>
+            <button id="btn-quiz" class="btn">🎯 Quiz Modu</button>
+
       <button id="btn-anim" class="btn active">💓 Animasyonlar: Açık</button>
       <button id="btn-blood-flow" class="btn">🩸 Kan Akışı: Kapalı</button>
 
@@ -848,6 +975,33 @@ canvas {
   <button class="studio-btn studio-view-btn" data-view="top" title="Üst görünüm (Superior)">Üst</button>
   <span class="studio-divider"></span>
   <button id="btn-studio-spin" class="studio-btn" title="360° otomatik vitrin dönüşü">🔄 360°</button>
+</div>
+<!-- Etkileşimli Quiz Paneli -->
+<div id="quiz-panel" aria-label="Anatomi Quiz Modu">
+  <div class="quiz-header">
+    <div class="quiz-stats">
+      <span class="quiz-badge" id="quiz-score">🏆 Skor: 0</span>
+      <span class="quiz-badge" id="quiz-streak">🔥 Seri: 0</span>
+    </div>
+    <select id="quiz-category" title="Kategori Seç">
+      <option value="skeleton">🦴 İskelet</option>
+      <option value="muscle">💪 Kas</option>
+      <option value="organs">🫁 İç Organlar</option>
+      <option value="cardio">🫀 Dolaşım</option>
+      <option value="nervous">🧠 Sinir</option>
+      <option value="joints">🔗 Eklemler</option>
+      <option value="all">🌐 Tümü</option>
+    </select>
+  </div>
+  <p class="quiz-question" id="quiz-question">Parlayan anatomik yapı hangisidir?</p>
+  <div class="quiz-options" id="quiz-options"></div>
+  <div class="quiz-footer">
+    <span id="quiz-feedback">Bir şık seç...</span>
+    <div class="quiz-actions">
+      <button type="button" id="btn-quiz-next" class="quiz-action-btn" style="display: none;">Sonraki →</button>
+      <button type="button" id="btn-quiz-exit" class="quiz-action-btn exit">✕ Çık</button>
+    </div>
+  </div>
 </div>
 
     <script type="module" src="/src/main.js"></script>

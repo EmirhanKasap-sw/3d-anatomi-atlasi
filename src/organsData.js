@@ -73,4 +73,3 @@ export function getOrganInfo(meshName = '') {
   }
   return null;
 }
- 
