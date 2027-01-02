@@ -807,6 +807,177 @@ canvas {
     grid-template-columns: 1fr;
   }
 }
+/* Kişisel Çalışma Notu */
+.id-note-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 5px;
+}
+.id-note-status {
+  font-size: 10.5px;
+  color: #34d399;
+  font-weight: 600;
+}
+.id-note-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  min-height: 62px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(15, 23, 42, 0.65);
+  color: #f8fafc;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.45;
+  outline: none;
+  transition: border-color 0.2s ease;
+}
+.id-note-textarea:focus {
+  border-color: #38bdf8;
+}
+
+/* NOTLARIM BUTONU VE PANELİ (SAĞ TARAF) */
+#btn-my-notes {
+  position: fixed;
+  top: 20px;
+  right: 365px;
+  z-index: 45;
+  padding: 9px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  background: rgba(15, 23, 42, 0.88);
+  color: #f8fafc;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  transition: all 0.2s ease;
+}
+#btn-my-notes:hover,
+#btn-my-notes.active {
+  background: #0284c7;
+  border-color: #38bdf8;
+}
+#notes-drawer {
+  position: fixed;
+  top: 66px;
+  right: 365px;
+  width: 310px;
+  max-height: calc(100vh - 95px);
+  z-index: 70;
+  display: none;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.95);
+  border: 1px solid #334155;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(12px);
+  color: #f8fafc;
+  box-sizing: border-box;
+}
+#notes-drawer.open {
+  display: flex;
+}
+.notes-drawer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+  padding-bottom: 8px;
+}
+.notes-drawer-header h3 {
+  margin: 0;
+  font-size: 15px;
+  color: #38bdf8;
+}
+#btn-close-notes {
+  background: transparent;
+  border: none;
+  color: #94a3b8;
+  font-size: 16px;
+  cursor: pointer;
+}
+#notes-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.note-card {
+  padding: 10px;
+  border-radius: 9px;
+  background: rgba(30, 41, 59, 0.75);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  transition: border-color 0.2s ease;
+}
+.note-card:hover {
+  border-color: #38bdf8;
+}
+.note-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+.note-card-system {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(56, 189, 248, 0.15);
+  color: #38bdf8;
+}
+.note-card-del {
+  background: transparent;
+  border: none;
+  color: #f87171;
+  cursor: pointer;
+  font-size: 13px;
+}
+.note-card-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #f8fafc;
+  cursor: pointer;
+  margin-bottom: 4px;
+}
+.note-card-title:hover {
+  color: #38bdf8;
+  text-decoration: underline;
+}
+.note-card-text {
+  font-size: 12px;
+  color: #cbd5e1;
+  line-height: 1.45;
+  white-space: pre-wrap;
+}
+.notes-empty {
+  font-size: 12.5px;
+  color: #94a3b8;
+  text-align: center;
+  padding: 20px 6px;
+}
+@media (max-width: 768px) {
+  #btn-my-notes {
+    top: 64px;
+    right: 12px;
+  }
+  #notes-drawer {
+    top: 110px;
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-height: 60vh;
+  }
+}
 
     </style>
   </head>
@@ -975,6 +1146,8 @@ canvas {
   <button class="studio-btn studio-view-btn" data-view="top" title="Üst görünüm (Superior)">Üst</button>
   <span class="studio-divider"></span>
   <button id="btn-studio-spin" class="studio-btn" title="360° otomatik vitrin dönüşü">🔄 360°</button>
+    <button id="btn-studio-wireframe" class="studio-btn" title="3D Poligon / Tel Kafes görünümü">🕸️ Tel Kafes</button>
+
 </div>
 <!-- Etkileşimli Quiz Paneli -->
 <div id="quiz-panel" aria-label="Anatomi Quiz Modu">
@@ -1002,6 +1175,15 @@ canvas {
       <button type="button" id="btn-quiz-exit" class="quiz-action-btn exit">✕ Çık</button>
     </div>
   </div>
+</div>
+<!-- Sağ Taraf: Notlarım Butonu ve Listesi -->
+<button id="btn-my-notes" title="Kayıtlı Çalışma Notlarım">📝 Notlarım</button>
+<div id="notes-drawer" aria-label="Kayıtlı Çalışma Notları">
+  <div class="notes-drawer-header">
+    <h3>📝 Çalışma Notlarım</h3>
+    <button type="button" id="btn-close-notes" title="Kapat">✕</button>
+  </div>
+  <div id="notes-list"></div>
 </div>
 
     <script type="module" src="/src/main.js"></script>

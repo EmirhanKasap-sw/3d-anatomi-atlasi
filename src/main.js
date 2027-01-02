@@ -1414,14 +1414,27 @@ window.addEventListener('pointerup', (event) => {
     : rawIntersects;
 
 
-  if (intersects.length > 0) {
+    if (intersects.length > 0) {
     const clickedMesh = intersects[0].object;
     highlightAndShowInfo(clickedMesh);
     focusOnMesh(clickedMesh);
-  } else if (selectedPart && selectedPart.material.emissive) {
-    selectedPart.material.emissive.setHex(0x000000);
+  } else if (selectedPart) {
+    if (selectedPart.material && selectedPart.material.emissive) {
+      selectedPart.material.emissive.setHex(0x000000);
+    }
     selectedPart = null;
+
+    if (!isInspectMode) {
+      setInspectCandidate(null);
+      document.getElementById('part-title').innerText = 'Bir Parçaya Tıkla';
+      document.getElementById('part-latin').innerText = 'Etkileşimli 3D Atlas';
+      document.getElementById('part-colloquial').style.display = 'none';
+      document.getElementById('part-desc').innerText =
+        'Üstteki arama çubuğundan yapı arayabilir veya modele tıklayabilirsin.';
+      resetCamera();
+    }
   }
+
 });
 
 // 11. ARAMA ÇUBUĞU
@@ -3749,7 +3762,19 @@ const details = getInspectDetails({
       <p>${escapeHtmlSafe(details.tip)}</p>
     </div>
 
-    ${neighborHtml}
+        ${neighborHtml}
+
+    <div class="id-section" id="id-note-wrap">
+      <div class="id-note-header">
+        <span class="id-section-title" style="margin:0;">📝 Kişisel Çalışma Notum</span>
+        <span id="id-note-status" class="id-note-status"></span>
+      </div>
+      <textarea
+        id="id-note-input"
+        class="id-note-textarea"
+        placeholder="Bu yapı için kendi notunu yaz... (otomatik kaydedilir)"
+      ></textarea>
+    </div>
   `;
 
   host.classList.add('visible');
@@ -3759,6 +3784,47 @@ const details = getInspectDetails({
   if (speakBtn) {
     speakBtn.addEventListener('click', () => speakAnatomyTerm(speakTarget));
   }
+
+    // Kişisel Çalışma Notu (localStorage)
+  const noteKey = `atlas-note:${(target.name || title || 'part').toLowerCase()}`;
+  const noteInput = host.querySelector('#id-note-input');
+  const noteStatus = host.querySelector('#id-note-status');
+  if (noteInput) {
+    let savedText = '';
+    const rawSaved = localStorage.getItem(noteKey);
+    if (rawSaved) {
+      try {
+        const parsed = JSON.parse(rawSaved);
+        savedText = parsed.text || '';
+      } catch {
+        savedText = rawSaved;
+      }
+    }
+    noteInput.value = savedText;
+    if (noteStatus && savedText) noteStatus.innerText = '✓ Kayıtlı';
+
+    noteInput.addEventListener('keydown', (e) => e.stopPropagation());
+    noteInput.addEventListener('click', (e) => e.stopPropagation());
+
+    noteInput.addEventListener('input', () => {
+      const val = noteInput.value;
+      if (val.trim()) {
+        localStorage.setItem(noteKey, JSON.stringify({
+          text: val,
+          title: title || target.name || 'Bilinmeyen Yapı',
+          system: SYSTEM_LABELS[systemKey] || 'Anatomi',
+          layer: systemKey,
+          meshName: target.name || ''
+        }));
+        if (noteStatus) noteStatus.innerText = '✓ Kaydedildi';
+      } else {
+        localStorage.removeItem(noteKey);
+        if (noteStatus) noteStatus.innerText = '';
+      }
+      if (typeof renderNotesDrawer === 'function') renderNotesDrawer();
+    });
+  }
+
 }
 
 function hideInspectDetails() {
@@ -4316,7 +4382,171 @@ if (quizCategory) quizCategory.addEventListener('change', () => {
   if (isQuizActive) loadNextQuizQuestion();
 });
 
+// 13.14. ÖZEL İNCELE TEL KAFES (WIREFRAME) MODU
+const btnStudioWireframe = document.getElementById('btn-studio-wireframe');
+let isWireframeActive = false;
+let wireframeTarget = null;
+const savedWireframeMats = new Map();
 
+function clearStudioWireframe() {
+  savedWireframeMats.forEach((origWireframe, mat) => {
+    mat.wireframe = origWireframe;
+    mat.needsUpdate = true;
+  });
+  savedWireframeMats.clear();
+  isWireframeActive = false;
+  wireframeTarget = null;
+  if (btnStudioWireframe) btnStudioWireframe.classList.remove('active');
+}
+
+function applyStudioWireframe(target) {
+  if (!target) return;
+  clearStudioWireframe();
+
+  target.traverse((obj) => {
+    if (!obj.isMesh || !obj.material) return;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    mats.forEach((mat) => {
+      if (!savedWireframeMats.has(mat)) {
+        savedWireframeMats.set(mat, Boolean(mat.wireframe));
+      }
+      mat.wireframe = true;
+      mat.needsUpdate = true;
+    });
+  });
+
+  isWireframeActive = true;
+  wireframeTarget = target;
+  if (btnStudioWireframe) btnStudioWireframe.classList.add('active');
+}
+
+if (btnStudioWireframe) {
+  btnStudioWireframe.addEventListener('click', () => {
+    const target = getStudioInspectTarget();
+    if (!target) return;
+    if (isWireframeActive) clearStudioWireframe();
+    else applyStudioWireframe(target);
+  });
+}
+
+(function tickStudioWireframe() {
+  requestAnimationFrame(tickStudioWireframe);
+  if (!isWireframeActive) return;
+
+  const inspectingNow = typeof isInspectMode !== 'undefined' && Boolean(isInspectMode);
+  const currentTarget = inspectingNow ? getStudioInspectTarget() : null;
+  if (!inspectingNow || currentTarget !== wireframeTarget) {
+    clearStudioWireframe();
+  }
+})();
+
+// 13.15. SAĞ TARAF "NOTLARIM" LİSTESİ PANELİ
+const btnMyNotes = document.getElementById('btn-my-notes');
+const notesDrawer = document.getElementById('notes-drawer');
+const btnCloseNotes = document.getElementById('btn-close-notes');
+const notesListEl = document.getElementById('notes-list');
+
+function renderNotesDrawer() {
+  if (!notesListEl) return;
+  notesListEl.innerHTML = '';
+
+  const notes = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (!key || !key.startsWith('atlas-note:')) continue;
+    const raw = localStorage.getItem(key);
+    if (!raw) continue;
+
+    try {
+      const data = JSON.parse(raw);
+      if (data && data.text && data.text.trim()) {
+        notes.push({ key, ...data });
+      }
+    } catch {
+      if (raw.trim()) {
+        notes.push({
+          key,
+          text: raw,
+          title: key.replace('atlas-note:', ''),
+          system: 'Anatomi',
+          layer: '',
+          meshName: key.replace('atlas-note:', '')
+        });
+      }
+    }
+  }
+
+  if (notes.length === 0) {
+    notesListEl.innerHTML =
+      '<div class="notes-empty">Henüz kayıtlı notun yok. Bir parçaya tıklayıp <strong>Özel İncele</strong> içinden not ekleyebilirsin.</div>';
+    return;
+  }
+
+  notes.forEach((item) => {
+    const card = document.createElement('div');
+    card.className = 'note-card';
+    card.innerHTML = `
+      <div class="note-card-top">
+        <span class="note-card-system">${escapeHtmlSafe(item.system)}</span>
+        <button type="button" class="note-card-del" title="Notu Sil">🗑️</button>
+      </div>
+      <div class="note-card-title" title="Bu parçaya git">${escapeHtmlSafe(item.title)}</div>
+      <div class="note-card-text">${escapeHtmlSafe(item.text)}</div>
+    `;
+
+    // Başlığa tıklayınca o katmanı açıp parçaya odaklan
+    card.querySelector('.note-card-title').addEventListener('click', () => {
+      const targetMesh = clickableParts.find(
+        (m) => (m.name || '').toLowerCase() === (item.meshName || '').toLowerCase()
+      );
+      if (targetMesh) {
+        if (isInspectMode) exitInspectMode();
+        const layerMap = {
+          skeleton: { group: skeletonGroup, btn: btnSkeleton },
+          muscle: { group: muscleGroup, btn: btnMuscle },
+          cardio: { group: cardioGroup, btn: btnCardio },
+          nervous: { group: nervousGroup, btn: btnNervous },
+          organs: { group: organsGroup, btn: btnOrgans },
+          joints: { group: jointsGroup, btn: btnJoints }
+        };
+        const entry = layerMap[targetMesh.userData.layer];
+        if (entry) {
+          entry.group.visible = true;
+          if (entry.btn) entry.btn.classList.add('active');
+        }
+        targetMesh.visible = true;
+        highlightAndShowInfo(targetMesh);
+        focusOnMesh(targetMesh);
+        notesDrawer.classList.remove('open');
+        if (btnMyNotes) btnMyNotes.classList.remove('active');
+      }
+    });
+
+    // Çöp kutusuna tıklayınca notu sil
+    card.querySelector('.note-card-del').addEventListener('click', () => {
+      localStorage.removeItem(item.key);
+      renderNotesDrawer();
+    });
+
+    notesListEl.appendChild(card);
+  });
+}
+
+if (btnMyNotes && notesDrawer) {
+  btnMyNotes.addEventListener('click', () => {
+    const willOpen = !notesDrawer.classList.contains('open');
+    notesDrawer.classList.toggle('open', willOpen);
+    btnMyNotes.classList.toggle('active', willOpen);
+    if (willOpen) renderNotesDrawer();
+  });
+}
+
+if (btnCloseNotes && notesDrawer) {
+  btnCloseNotes.addEventListener('click', () => {
+    notesDrawer.classList.remove('open');
+    if (btnMyNotes) btnMyNotes.classList.remove('active');
+  });
+}
 
 // 14. ANA DÖNGÜ
 function animate() {
