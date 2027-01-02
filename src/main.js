@@ -10,6 +10,8 @@ import { getOrganInfo } from './organsData.js';
 import { getInspectDetails } from './inspectDetailsData.js';
 import { getJointInfo } from './jointsData.js';
 import { attachNoteInput, initNotesDrawer } from './notes.js';
+import { initWireframeMode } from './wireframe.js';
+
 
 
 // 1. SAHNE, KAMERA VE RENDERER
@@ -4349,62 +4351,11 @@ if (quizCategory) quizCategory.addEventListener('change', () => {
 });
 
 // 13.14. ÖZEL İNCELE TEL KAFES (WIREFRAME) MODU
-const btnStudioWireframe = document.getElementById('btn-studio-wireframe');
-let isWireframeActive = false;
-let wireframeTarget = null;
-const savedWireframeMats = new Map();
+initWireframeMode({
+  getInspectTarget: () => getStudioInspectTarget(),
+  isInspecting: () => typeof isInspectMode !== 'undefined' && Boolean(isInspectMode)
+});
 
-function clearStudioWireframe() {
-  savedWireframeMats.forEach((origWireframe, mat) => {
-    mat.wireframe = origWireframe;
-    mat.needsUpdate = true;
-  });
-  savedWireframeMats.clear();
-  isWireframeActive = false;
-  wireframeTarget = null;
-  if (btnStudioWireframe) btnStudioWireframe.classList.remove('active');
-}
-
-function applyStudioWireframe(target) {
-  if (!target) return;
-  clearStudioWireframe();
-
-  target.traverse((obj) => {
-    if (!obj.isMesh || !obj.material) return;
-    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-    mats.forEach((mat) => {
-      if (!savedWireframeMats.has(mat)) {
-        savedWireframeMats.set(mat, Boolean(mat.wireframe));
-      }
-      mat.wireframe = true;
-      mat.needsUpdate = true;
-    });
-  });
-
-  isWireframeActive = true;
-  wireframeTarget = target;
-  if (btnStudioWireframe) btnStudioWireframe.classList.add('active');
-}
-
-if (btnStudioWireframe) {
-  btnStudioWireframe.addEventListener('click', () => {
-    const target = getStudioInspectTarget();
-    if (!target) return;
-    if (isWireframeActive) clearStudioWireframe();
-    else applyStudioWireframe(target);
-  });
-}
-
-(function tickStudioWireframe() {
-  requestAnimationFrame(tickStudioWireframe);
-  if (!isWireframeActive) return;
-
-  const inspectingNow = typeof isInspectMode !== 'undefined' && Boolean(isInspectMode);
-  const currentTarget = inspectingNow ? getStudioInspectTarget() : null;
-  if (!inspectingNow || currentTarget !== wireframeTarget) {
-    clearStudioWireframe();
-  }
-})();
 
 // 13.15. SAĞ TARAF "NOTLARIM" LİSTESİ PANELİ
 const notesController = initNotesDrawer({
